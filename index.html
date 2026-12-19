@@ -1,0 +1,423 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BaseHarbor — local-first backend studio</title><meta name="description" content="Free local-first database, auth, storage and realtime simulator in one file.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file: data: blob:; frame-src 'self' about: data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><meta property="og:image" content="assets/social-preview.png"><link rel="icon" href="assets/logo.svg"><style>
+:root{--bg:#07151a;--panel:#0d2229;--panel2:#12303a;--ink:#e6f6f3;--mut:#8fb8b2;--acc:#14b8a6;--acc2:#f59e0b;--line:#1d4350;--bad:#fb7185;--ok:#34d399}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+button,input,select,textarea{font:inherit;color:inherit}button{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 11px;cursor:pointer}button:hover,button:focus-visible{border-color:var(--acc);outline:2px solid #14b8a655}button.primary{background:var(--acc);color:#04211d;border:0;font-weight:700}button.danger{border-color:#7f1d2d}input,select,textarea{background:#051014;border:1px solid var(--line);border-radius:8px;padding:7px 9px;width:100%}
+header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line);background:#0a1e25;position:sticky;top:0;z-index:5}header h1{font-size:19px;margin:0}.sp{flex:1}.logo{width:34px;height:34px}
+main{max-width:1500px;margin:auto;padding:12px}.stats{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:12px}.stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px}.stat b{font-size:21px;display:block}
+nav.tabs{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}nav.tabs button[aria-selected=true]{background:var(--acc);color:#04211d;font-weight:700}
+.grid{display:grid;grid-template-columns:300px 1fr;gap:12px}.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px}h2{font-size:14px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:4px 0 10px}
+.row{display:flex;gap:7px;flex-wrap:wrap}.row>*{flex:1}label{font-size:12px;color:var(--mut);display:block;margin:8px 0 3px}.mut{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse;overflow:hidden}th,td{border-bottom:1px solid var(--line);padding:7px;text-align:left;vertical-align:top;word-break:break-word}th{color:var(--mut);font-size:12px;text-transform:uppercase}.scroll{overflow:auto}
+.item{display:flex;gap:7px;align-items:center;width:100%;text-align:left;margin:4px 0}.item[aria-selected=true]{border-color:var(--acc);background:#134e4a}.item span{flex:1}
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;border:1px solid var(--line);font-size:11px}.badge.on{color:var(--ok);border-color:var(--ok)}.badge.off{color:var(--bad)}
+.empty{border:1px dashed var(--line);border-radius:12px;padding:22px;text-align:center;color:var(--mut)}pre{background:#051014;border:1px solid var(--line);border-radius:10px;padding:11px;overflow:auto;white-space:pre-wrap}code{color:#5eead4}kbd{background:#051014;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#0d2b33;border:1px solid var(--acc);padding:10px 16px;border-radius:99px;opacity:0;pointer-events:none;transition:.25s}.toast.show{opacity:1}
+@media(max-width:900px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header><img class="logo" src="assets/logo.svg" alt=""><div><h1>BaseHarbor</h1><div class="mut">Database · Auth · Storage · Realtime — simulated locally, free</div></div><div class="sp"></div>
+<button id="seedBtn">Reset demo data</button><button id="exportJson">Export JSON</button>
+<label style="margin:0"><span class="mut">Import</span><input id="importJson" type="file" accept="application/json" aria-label="Import JSON project"></label></header>
+<main><section class="stats" id="stats" aria-label="Project statistics"></section>
+<nav class="tabs" role="tablist" aria-label="Sections">
+<button role="tab" data-tab="tables" aria-selected="true">🗄 Tables</button><button role="tab" data-tab="auth" aria-selected="false">👤 Auth</button>
+<button role="tab" data-tab="storage" aria-selected="false">🪣 Storage</button><button role="tab" data-tab="realtime" aria-selected="false">⚡ Realtime</button>
+<button role="tab" data-tab="api" aria-selected="false">⌘ API explorer</button><button role="tab" data-tab="policies" aria-selected="false">🛡 Policies</button></nav>
+<div id="view"></div>
+<p class="mut">Shortcuts: <kbd>1–6</kbd> switch section · <kbd>/</kbd> search · <kbd>n</kbd> new row/user/file (context) · Everything persists in your browser via localStorage. This is a local simulator/prototype studio — no server, no real credentials, no network calls.</p>
+</main><div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+"use strict";const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const KEY="baseharbor.v1";const uid=()=>Math.random().toString(36).slice(2,9);
+const now=()=>new Date().toISOString();
+function seed(){return{tab:"tables",table:"products",bucket:"avatars",events:[],tables:{
+ products:{columns:["id","name","price","stock","published"],rows:[
+  {id:"p1",name:"Harbor Mug",price:14,stock:42,published:true},{id:"p2",name:"Signal Notebook",price:9,stock:120,published:true},{id:"p3",name:"Prototype Kit",price:49,stock:7,published:false}]},
+ orders:{columns:["id","customer","total","status"],rows:[
+  {id:"o1",customer:"Ada",total:37,status:"paid"},{id:"o2",customer:"Ben",total:14,status:"pending"}]},
+ posts:{columns:["id","title","author","likes"],rows:[{id:"b1",title:"Hello harbor",author:"Ada",likes:12}]}},
+ users:[{id:uid(),email:"ada@example.test",role:"admin",confirmed:true,created:now()},{id:uid(),email:"ben@example.test",role:"member",confirmed:false,created:now()}],
+ session:null,buckets:{avatars:[{name:"ada.png",size:18432,type:"image/png",at:now()}],documents:[{name:"spec.pdf",size:98210,type:"application/pdf",at:now()}]},
+ policies:[{id:uid(),table:"products",action:"select",role:"public",enabled:true},{id:uid(),table:"orders",action:"select",role:"authenticated",enabled:true},{id:uid(),table:"orders",action:"delete",role:"admin",enabled:false}]}}
+let state;try{state=JSON.parse(localStorage.getItem(KEY))||seed()}catch{state=seed()}
+function save(){localStorage.setItem(KEY,JSON.stringify(state))}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2300)}
+function emit(type,detail){state.events.unshift({id:uid(),type,detail,at:new Date().toLocaleTimeString()});state.events=state.events.slice(0,80)}
+function fmtSize(n){return n<1024?n+" B":n<1048576?(n/1024).toFixed(1)+" KB":(n/1048576).toFixed(2)+" MB"}
+function renderStats(){const rows=Object.values(state.tables).reduce((a,t)=>a+t.rows.length,0);
+ const files=Object.values(state.buckets).reduce((a,b)=>a+b.length,0);
+ const bytes=Object.values(state.buckets).flat().reduce((a,f)=>a+(+f.size||0),0);
+ $("#stats").innerHTML=[[Object.keys(state.tables).length,"Tables"],[rows,"Rows"],[state.users.length,"Users"],[files,"Files"],[fmtSize(bytes),"Stored (meta)"],[state.events.length,"Events"]]
+ .map(([v,l])=>`<div class="stat"><b>${v}</b><span class="mut">${l}</span></div>`).join("")}
+function render(){save();renderStats();$$("[data-tab]").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===state.tab));
+ ({tables:viewTables,auth:viewAuth,storage:viewStorage,realtime:viewRealtime,api:viewApi,policies:viewPolicies}[state.tab]||viewTables)()}
+function searchBar(ph){return `<input id="search" type="search" placeholder="${ph}  ( / )" aria-label="Search">`}
+/* ---- Tables ---- */
+function viewTables(){const names=Object.keys(state.tables);if(!state.tables[state.table])state.table=names[0];
+ const t=state.tables[state.table];
+ $("#view").innerHTML=`<div class="grid"><section class="card"><h2>Tables</h2>${names.map(n=>`<button class="item" data-table="${esc(n)}" aria-selected="${n===state.table}"><span>${esc(n)}</span><small class="mut">${state.tables[n].rows.length} rows</small></button>`).join("")||'<div class="empty">No tables yet.</div>'}
+ <label>New table name</label><input id="newTable" placeholder="e.g. comments"><label>Columns (comma separated)</label><input id="newCols" placeholder="id, body, author">
+ <button id="createTable" class="primary" style="width:100%;margin-top:9px">Create table</button>
+ <button id="dropTable" class="danger" style="width:100%;margin-top:7px">Drop selected table</button></section>
+ <section class="card"><h2>${esc(state.table)} · ${t?t.rows.length:0} rows</h2>${searchBar("Search rows…")}
+ <div class="row" style="margin:8px 0"><select id="sortCol" aria-label="Sort column">${(t?t.columns:[]).map(c=>`<option>${esc(c)}</option>`).join("")}</select>
+ <select id="sortDir" aria-label="Sort direction"><option value="1">Ascending</option><option value="-1">Descending</option></select>
+ <button id="addRow" class="primary">+ Insert row (n)</button></div><div class="scroll" id="rows"></div>
+ <h2 style="margin-top:14px">SQL-ish preview</h2><pre id="sql"></pre></section></div>`;
+ const draw=()=>{const q=($("#search").value||"").toLowerCase(),col=$("#sortCol").value,dir=+$("#sortDir").value;
+  let rows=t.rows.filter(r=>JSON.stringify(r).toLowerCase().includes(q));
+  rows=[...rows].sort((a,b)=>String(a[col]??"").localeCompare(String(b[col]??""),undefined,{numeric:true})*dir);
+  $("#rows").innerHTML=rows.length?`<table><thead><tr>${t.columns.map(c=>`<th>${esc(c)}</th>`).join("")}<th>Actions</th></tr></thead><tbody>
+   ${rows.map(r=>`<tr>${t.columns.map(c=>`<td contenteditable="true" data-cell="${esc(r.id)}|${esc(c)}" aria-label="${esc(c)}">${esc(r[c])}</td>`).join("")}
+   <td><button data-dup="${esc(r.id)}">Duplicate</button> <button data-del="${esc(r.id)}" class="danger">Delete</button></td></tr>`).join("")}</tbody></table>`
+   :`<div class="empty">No rows match your search.<br>Insert a row or clear the search.</div>`;
+  $("#sql").textContent=`select ${t.columns.join(", ")} from ${state.table}`+(q?`\nwhere cast(row as text) ilike '%${q}%'`:"")+`\norder by ${col} ${dir>0?"asc":"desc"} limit 100;`;
+  $$("[data-cell]").forEach(td=>td.addEventListener("blur",()=>{const[id,c]=td.dataset.cell.split("|");const r=t.rows.find(x=>String(x.id)===id);if(!r)return;
+    let v=td.textContent.trim();if(v==="true")v=true;else if(v==="false")v=false;else if(v!==""&&!isNaN(v))v=Number(v);
+    if(r[c]!==v){r[c]=v;emit("row.update",`${state.table}/${id} ${c}=${v}`);save();renderStats();toast("Row updated · realtime event emitted")}}));
+  $$("[data-del]").forEach(b=>b.onclick=()=>{t.rows=t.rows.filter(r=>String(r.id)!==b.dataset.del);emit("row.delete",`${state.table}/${b.dataset.del}`);render()});
+  $$("[data-dup]").forEach(b=>b.onclick=()=>{const r=t.rows.find(x=>String(x.id)===b.dataset.dup);const c={...r,id:uid()};t.rows.push(c);emit("row.insert",`${state.table}/${c.id}`);render()})};
+ draw();$("#search").addEventListener("input",draw);$("#sortCol").onchange=draw;$("#sortDir").onchange=draw;
+ $$("[data-table]").forEach(b=>b.onclick=()=>{state.table=b.dataset.table;render()});
+ $("#createTable").onclick=()=>{const n=$("#newTable").value.trim().replace(/\W+/g,"_");if(!n)return toast("Name the table first");
+  if(state.tables[n])return toast("Table already exists");
+  let cols=$("#newCols").value.split(",").map(s=>s.trim()).filter(Boolean);if(!cols.includes("id"))cols=["id",...cols];
+  state.tables[n]={columns:cols,rows:[]};state.table=n;emit("table.create",n);render();toast("Table created")};
+ $("#dropTable").onclick=()=>{if(!confirm("Drop table "+state.table+"?"))return;delete state.tables[state.table];state.table=Object.keys(state.tables)[0];render()};
+ $("#addRow").onclick=insertRow}
+function insertRow(){const t=state.tables[state.table];if(!t)return;const r={};t.columns.forEach(c=>r[c]=c==="id"?uid():"");t.rows.push(r);emit("row.insert",`${state.table}/${r.id}`);render();toast("Row inserted — click cells to edit")}
+/* ---- Auth ---- */
+function viewAuth(){$("#view").innerHTML=`<div class="grid"><section class="card"><h2>Create user (simulated)</h2>
+ <label>Email</label><input id="uEmail" type="email" placeholder="you@example.test"><label>Password (never stored)</label><input id="uPass" type="password" autocomplete="new-password">
+ <label>Role</label><select id="uRole"><option>member</option><option>admin</option><option>viewer</option></select>
+ <button id="createUser" class="primary" style="width:100%;margin-top:10px">Create user (n)</button>
+ <h2 style="margin-top:16px">Session</h2><div id="sessionBox">${state.session?`<p>Signed in as <b>${esc(state.session)}</b></p><button id="signOut">Sign out</button>`:'<div class="empty">No active session.</div>'}</div>
+ <p class="mut">Passwords are checked for length only and never saved. Real auth needs a server with hashed credentials, email delivery and rate limiting.</p></section>
+ <section class="card"><h2>Users</h2>${searchBar("Search users…")}
+ <label>Filter role</label><select id="roleFilter"><option value="">All roles</option><option>admin</option><option>member</option><option>viewer</option></select>
+ <div id="users" style="margin-top:8px"></div></section></div>`;
+ const draw=()=>{const q=$("#search").value.toLowerCase(),f=$("#roleFilter").value;
+  const list=state.users.filter(u=>(!f||u.role===f)&&u.email.toLowerCase().includes(q));
+  $("#users").innerHTML=list.length?`<table><thead><tr><th>Email</th><th>Role</th><th>Confirmed</th><th>Actions</th></tr></thead><tbody>
+  ${list.map(u=>`<tr><td>${esc(u.email)}</td><td><span class="badge">${esc(u.role)}</span></td><td><span class="badge ${u.confirmed?"on":"off"}">${u.confirmed?"yes":"pending"}</span></td>
+  <td><button data-signin="${esc(u.email)}">Sign in</button> <button data-confirm="${u.id}">${u.confirmed?"Unconfirm":"Confirm"}</button> <button data-deluser="${u.id}" class="danger">Delete</button></td></tr>`).join("")}</tbody></table>`
+  :`<div class="empty">No users match.</div>`;
+  $$("[data-signin]").forEach(b=>b.onclick=()=>{state.session=b.dataset.signin;emit("auth.sign_in",state.session);render()});
+  $$("[data-confirm]").forEach(b=>b.onclick=()=>{const u=state.users.find(x=>x.id===b.dataset.confirm);u.confirmed=!u.confirmed;render()});
+  $$("[data-deluser]").forEach(b=>b.onclick=()=>{state.users=state.users.filter(x=>x.id!==b.dataset.deluser);render()})};
+ draw();$("#search").addEventListener("input",draw);$("#roleFilter").onchange=draw;
+ $("#createUser").onclick=createUser;const so=$("#signOut");if(so)so.onclick=()=>{emit("auth.sign_out",state.session);state.session=null;render()}}
+function createUser(){const email=$("#uEmail").value.trim(),pass=$("#uPass").value;
+ if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return toast("Enter a valid email");
+ if(pass.length<8)return toast("Password must be at least 8 characters (demo rule)");
+ if(state.users.some(u=>u.email===email))return toast("User already exists");
+ state.users.push({id:uid(),email,role:$("#uRole").value,confirmed:false,created:now()});emit("auth.sign_up",email);render();toast("User created (password not stored)")}
+/* ---- Storage ---- */
+function viewStorage(){const names=Object.keys(state.buckets);if(!state.buckets[state.bucket])state.bucket=names[0];
+ $("#view").innerHTML=`<div class="grid"><section class="card"><h2>Buckets</h2>${names.map(n=>`<button class="item" data-bucket="${esc(n)}" aria-selected="${n===state.bucket}"><span>${esc(n)}</span><small class="mut">${state.buckets[n].length} files</small></button>`).join("")}
+ <label>New bucket</label><input id="newBucket" placeholder="e.g. media"><button id="createBucket" class="primary" style="width:100%;margin-top:9px">Create bucket</button>
+ <label>Upload file (metadata only)</label><input id="upload" type="file"><p class="mut">Only name/size/type are recorded locally; file bytes are not uploaded anywhere.</p></section>
+ <section class="card"><h2>${esc(state.bucket)}</h2>${searchBar("Search files…")}<div id="files" style="margin-top:8px"></div></section></div>`;
+ const draw=()=>{const q=$("#search").value.toLowerCase();const list=state.buckets[state.bucket].filter(f=>f.name.toLowerCase().includes(q));
+  $("#files").innerHTML=list.length?`<table><thead><tr><th>Name</th><th>Size</th><th>Type</th><th>Public URL (simulated)</th><th></th></tr></thead><tbody>
+  ${list.map((f,i)=>`<tr><td>${esc(f.name)}</td><td>${fmtSize(f.size)}</td><td>${esc(f.type)}</td><td><code>harbor://storage/${esc(state.bucket)}/${esc(f.name)}</code></td>
+  <td><button data-copy="${esc(f.name)}">Copy URL</button> <button data-delfile="${esc(f.name)}" class="danger">Delete</button></td></tr>`).join("")}</tbody></table>`
+  :`<div class="empty">No files here yet.<br>Upload one to record its metadata.</div>`;
+  $$("[data-delfile]").forEach(b=>b.onclick=()=>{const ix=state.buckets[state.bucket].findIndex(x=>x.name===b.dataset.delfile);const f=state.buckets[state.bucket][ix];state.buckets[state.bucket].splice(ix,1);emit("storage.delete",state.bucket+"/"+f.name);render()});
+  $$("[data-copy]").forEach(b=>b.onclick=()=>{navigator.clipboard?.writeText(`harbor://storage/${state.bucket}/${b.dataset.copy}`);toast("Simulated URL copied")})};
+ draw();$("#search").addEventListener("input",draw);
+ $$("[data-bucket]").forEach(b=>b.onclick=()=>{state.bucket=b.dataset.bucket;render()});
+ $("#createBucket").onclick=()=>{const n=$("#newBucket").value.trim().replace(/\W+/g,"-");if(!n||state.buckets[n])return toast("Pick a new bucket name");state.buckets[n]=[];state.bucket=n;render()};
+ $("#upload").onchange=e=>{const f=e.target.files[0];if(!f)return;state.buckets[state.bucket].push({name:f.name,size:f.size,type:f.type||"unknown",at:now()});emit("storage.upload",state.bucket+"/"+f.name);render();toast("File metadata recorded")}}
+/* ---- Realtime ---- */
+function viewRealtime(){$("#view").innerHTML=`<section class="card"><h2>Realtime event stream (local simulation)</h2>
+ <div class="row"><button id="simulate" class="primary">Simulate incoming change</button><button id="clearEvents">Clear stream</button>
+ <select id="eventFilter" aria-label="Filter events"><option value="">All events</option><option>row.</option><option>auth.</option><option>storage.</option><option>table.</option></select></div>
+ <p class="mut">In a hosted backend this stream would arrive over WebSockets from other clients. Here, your own actions (and the simulator) emit events into the same log so you can prototype handlers.</p>
+ <div id="events" style="margin-top:8px"></div></section>`;
+ const draw=()=>{const f=$("#eventFilter").value;const list=state.events.filter(e=>!f||e.type.startsWith(f));
+  $("#events").innerHTML=list.length?list.map(e=>`<div class="item"><span><code>${esc(e.type)}</code> ${esc(e.detail)}</span><small class="mut">${esc(e.at)}</small></div>`).join("")
+  :`<div class="empty">No events yet.<br>Insert a row, sign in, or simulate a change.</div>`};
+ draw();$("#eventFilter").onchange=draw;
+ $("#clearEvents").onclick=()=>{state.events=[];render()};
+ $("#simulate").onclick=()=>{const t=state.tables[state.table];if(t){const r={};t.columns.forEach(c=>r[c]=c==="id"?uid():"simulated");t.rows.push(r);emit("row.insert",`${state.table}/${r.id} (remote)`)}render();toast("Simulated remote insert")}}
+/* ---- API ---- */
+function viewApi(){const names=Object.keys(state.tables);
+ $("#view").innerHTML=`<section class="card"><h2>API explorer</h2><div class="row">
+ <select id="apiTable" aria-label="Table">${names.map(n=>`<option ${n===state.table?"selected":""}>${esc(n)}</option>`).join("")}</select>
+ <select id="apiOp" aria-label="Operation"><option>select</option><option>insert</option><option>update</option><option>delete</option></select>
+ <input id="apiWhere" placeholder="filter: column=value (optional)"><button id="runApi" class="primary">Run query</button></div>
+ <h2 style="margin-top:14px">Generated client code</h2><pre id="apiCode"></pre>
+ <h2>Result</h2><pre id="apiOut">Run a query to see results.</pre></section>`;
+ const code=()=>{const t=$("#apiTable").value,op=$("#apiOp").value,w=$("#apiWhere").value.trim();
+  const [c,v]=w.split("=").map(s=>(s||"").trim());
+  $("#apiCode").textContent=`// BaseHarbor client (illustrative)\nconst { data, error } = await harbor\n  .from("${t}")\n  .${op}(${op==="select"?' "*"' : op==="delete"?"":'{ /* fields */ }'})`+(c?`\n  .eq("${c}", ${JSON.stringify(v||"")})`:"")+";"};
+ code();["apiTable","apiOp","apiWhere"].forEach(id=>$("#"+id).addEventListener("input",code));
+ $("#runApi").onclick=()=>{const t=state.tables[$("#apiTable").value],op=$("#apiOp").value,w=$("#apiWhere").value.trim();
+  const[c,v]=w.split("=").map(s=>(s||"").trim());let out;
+  if(op==="select")out=t.rows.filter(r=>!c||String(r[c])===v);
+  else if(op==="insert"){const r={};t.columns.forEach(x=>r[x]=x==="id"?uid():(x===c?v:""));t.rows.push(r);emit("row.insert",$("#apiTable").value+"/"+r.id);out=[r]}
+  else if(op==="update"){if(!c)out={error:"filter required: column=value (safety rule)"};else{let n=0;t.rows.forEach(r=>{if(String(r[c])===v){r.updated_at=now();n++}});out={updated:n}}}
+  else if(!c)out={error:"filter required: column=value (safety rule)"};else{const before=t.rows.length;t.rows=t.rows.filter(r=>String(r[c])!==v);out={deleted:before-t.rows.length}}
+  save();renderStats();$("#apiOut").textContent=JSON.stringify({data:out,error:null},null,2);toast("Query executed locally")}}
+/* ---- Policies ---- */
+function viewPolicies(){$("#view").innerHTML=`<div class="grid"><section class="card"><h2>New row-level policy</h2>
+ <label>Table</label><select id="pTable">${Object.keys(state.tables).map(n=>`<option>${esc(n)}</option>`).join("")}</select>
+ <label>Action</label><select id="pAction"><option>select</option><option>insert</option><option>update</option><option>delete</option></select>
+ <label>Allowed role</label><select id="pRole"><option>public</option><option>authenticated</option><option>admin</option></select>
+ <button id="addPolicy" class="primary" style="width:100%;margin-top:10px">Add policy</button>
+ <p class="mut">Policies here are documentation/prototype state. A real backend must enforce them server-side on every query.</p></section>
+ <section class="card"><h2>Policies</h2>${searchBar("Search policies…")}<div id="policies" style="margin-top:8px"></div></section></div>`;
+ const draw=()=>{const q=$("#search").value.toLowerCase();const list=state.policies.filter(p=>JSON.stringify(p).toLowerCase().includes(q));
+  $("#policies").innerHTML=list.length?list.map(p=>`<div class="item"><span><b>${esc(p.table)}</b> · ${esc(p.action)} · ${esc(p.role)}</span>
+   <span class="badge ${p.enabled?"on":"off"}">${p.enabled?"enabled":"disabled"}</span>
+   <button data-toggle="${p.id}">${p.enabled?"Disable":"Enable"}</button><button data-delpol="${p.id}" class="danger">Delete</button></div>`).join("")
+  :`<div class="empty">No policies match. Default in production should be deny-all.</div>`;
+  $$("[data-toggle]").forEach(b=>b.onclick=()=>{const p=state.policies.find(x=>x.id===b.dataset.toggle);p.enabled=!p.enabled;render()});
+  $$("[data-delpol]").forEach(b=>b.onclick=()=>{state.policies=state.policies.filter(x=>x.id!==b.dataset.delpol);render()})};
+ draw();$("#search").addEventListener("input",draw);
+ $("#addPolicy").onclick=()=>{state.policies.push({id:uid(),table:$("#pTable").value,action:$("#pAction").value,role:$("#pRole").value,enabled:true});render();toast("Policy added")}}
+/* ---- global ---- */
+$$("[data-tab]").forEach(b=>b.onclick=()=>{state.tab=b.dataset.tab;render()});
+function download(name,text){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"application/json"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
+function exportJSON(){download("baseharbor-project.json",JSON.stringify(state,null,2));toast("Project exported")}
+function importJSON(file){file.text().then(t=>{const d=JSON.parse(t);if(!d.tables||!d.users)throw new Error("bad");state={...seed(),...d};emit("project.import","JSON");render();toast("Project imported")}).catch(()=>toast("Import failed: invalid JSON"))}
+$("#exportJson").onclick=exportJSON;$("#importJson").onchange=e=>e.target.files[0]&&importJSON(e.target.files[0]);
+$("#seedBtn").onclick=()=>{if(confirm("Reset to demo data? Current local project will be replaced.")){state=seed();render();toast("Demo data restored")}};
+document.addEventListener("keydown",e=>{const tag=document.activeElement.tagName;if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT"||document.activeElement.isContentEditable)return;
+ const tabs=["tables","auth","storage","realtime","api","policies"];
+ if(e.key>="1"&&e.key<="6"){state.tab=tabs[+e.key-1];render()}
+ else if(e.key==="/"){e.preventDefault();$("#search")?.focus()}
+ else if(e.key.toLowerCase()==="n"){if(state.tab==="tables")insertRow();else if(state.tab==="auth")$("#uEmail")?.focus();else if(state.tab==="storage")$("#upload")?.click()}});
+render();
+</script><script>
+/* ===== BaseHarbor Pro upgrade: SQL lab, schema, ops, policy tester ===== */
+(function(){
+"use strict";
+state.indexes=Array.isArray(state.indexes)?state.indexes:[];
+state.backups=Array.isArray(state.backups)?state.backups:[];
+state.sqlHistory=Array.isArray(state.sqlHistory)?state.sqlHistory:[];
+state.jobs=Array.isArray(state.jobs)?state.jobs:[{id:uid(),name:"nightly-health-check",everyMin:60,on:false,last:null}];
+const timers={};
+function dl(name,text,type){download(name,text)} /* download() sets json type; fine for text payloads */
+function csvEsc(v){v=String(v??"");return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
+function toCSV(t){return [t.columns.join(",")].concat(t.rows.map(r=>t.columns.map(c=>csvEsc(r[c])).join(","))).join("\n")}
+function parseCSV(text){const rows=[];let row=[],cur="",q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c==='"'&&text[i+1]==='"'){cur+='"';i++}else if(c==='"')q=false;else cur+=c}
+    else if(c==='"')q=true;else if(c===","){row.push(cur);cur=""}
+    else if(c==="\n"){row.push(cur);rows.push(row);row=[];cur=""}else if(c!=="\r")cur+=c}
+  if(cur||row.length){row.push(cur);rows.push(row)}return rows.filter(r=>r.length>1||r[0])}
+function coerce(v){v=String(v).trim();if(v==="true")return true;if(v==="false")return false;if(v!==""&&!isNaN(v))return Number(v);return v.replace(/^'|'$/g,"")}
+function inferType(t,col){const vals=t.rows.map(r=>r[col]).filter(v=>v!==""&&v!=null);
+  if(!vals.length)return "text";if(vals.every(v=>typeof v==="boolean"))return "boolean";
+  if(vals.every(v=>typeof v==="number"))return "numeric";return "text"}
+function ddl(){return Object.entries(state.tables).map(([n,t])=>
+  `create table public.${n} (\n`+t.columns.map(c=>`  ${c} ${c==="id"?"text primary key":inferType(t,c)}`).join(",\n")+"\n);").join("\n\n")
+  +(state.indexes.length?"\n\n"+state.indexes.map(i=>`create index ${i.name} on public.${i.table} (${i.column});`).join("\n"):"")
+  +"\n\n-- Row-level security (enable in production, deny by default)\n"
+  +Object.keys(state.tables).map(n=>`alter table public.${n} enable row level security;`).join("\n")
+  +(state.policies.length?"\n"+state.policies.filter(p=>p.enabled).map(p=>`create policy "${p.table}_${p.action}_${p.role}" on public.${p.table} for ${p.action} to ${p.role} using (true);`).join("\n"):"")+"\n"}
+/* --- mini SQL engine (real, local, safe subset) --- */
+function runSQL(sqlRaw){
+  const sql=sqlRaw.trim().replace(/;$/,"");const low=sql.toLowerCase();
+  const whereMatch=low.match(/\bwhere\s+(\w+)\s*(>=|<=|<>|=|>|<|ilike)\s*('[^']*'|[\w.\-]+)/);
+  const cond=whereMatch?{col:whereMatch[1],op:whereMatch[2],val:coerce(whereMatch[3])}:null;
+  const test=r=>{if(!cond)return true;const a=r[cond.col],b=cond.val;
+    switch(cond.op){case"=":return String(a)===String(b);case"<>":return String(a)!==String(b);
+      case">":return Number(a)>Number(b);case"<":return Number(a)<Number(b);
+      case">=":return Number(a)>=Number(b);case"<=":return Number(a)<=Number(b);
+      case"ilike":return String(a).toLowerCase().includes(String(b).replace(/%/g,"").toLowerCase())}return true};
+  let m;
+  if(m=low.match(/^select\s+(.+?)\s+from\s+(\w+)(.*)$/s)){
+    const t=state.tables[m[2]];if(!t)throw new Error("unknown table: "+m[2]);
+    let rows=t.rows.filter(test);const scanned=t.rows.length;
+    const ord=m[3].match(/order\s+by\s+(\w+)(\s+desc)?/);if(ord)rows=[...rows].sort((a,b)=>String(a[ord[1]]??"").localeCompare(String(b[ord[1]]??""),undefined,{numeric:true})*(ord[2]?-1:1));
+    const lim=m[3].match(/limit\s+(\d+)/);if(lim)rows=rows.slice(0,+lim[1]);
+    if(m[1].trim()==="count(*)")return{rows:[{count:rows.length}],plan:`seq scan ${m[2]} · scanned ${scanned} · matched ${rows.length}`};
+    const cols=m[1].trim()==="*"?t.columns:m[1].split(",").map(s=>s.trim());
+    cols.forEach(c=>{if(!t.columns.includes(c))throw new Error("unknown column: "+c)});
+    const idx=cond&&state.indexes.find(i=>i.table===m[2]&&i.column===cond.col);
+    return{rows:rows.map(r=>Object.fromEntries(cols.map(c=>[c,r[c]]))),
+      plan:(idx?`index scan ${idx.name}`:`seq scan ${m[2]}`)+` · scanned ${scanned} · returned ${rows.length}`+(cond&&!idx?` · tip: create an index on ${m[2]}(${cond.col})`:"")};
+  }
+  if(m=sql.match(/^insert\s+into\s+(\w+)\s*\(([^)]+)\)\s*values\s*\((.+)\)$/is)){
+    const t=state.tables[m[1].toLowerCase()];if(!t)throw new Error("unknown table: "+m[1]);
+    const cols=m[2].split(",").map(s=>s.trim());const vals=m[3].split(",").map(coerce);
+    if(cols.length!==vals.length)throw new Error("column/value count mismatch");
+    const r={};t.columns.forEach(c=>r[c]=c==="id"?uid():"");cols.forEach((c,i)=>r[c]=vals[i]);
+    if(t.rows.some(x=>String(x.id)===String(r.id)))throw new Error("duplicate primary key: "+r.id);
+    t.rows.push(r);emit("row.insert",m[1]+"/"+r.id+" (sql)");return{rows:[r],plan:"insert 1 row"};
+  }
+  if(m=sql.match(/^update\s+(\w+)\s+set\s+(\w+)\s*=\s*('[^']*'|[\w.\-]+)(.*)$/is)){
+    if(!cond)throw new Error("refused: UPDATE without WHERE (safety rule)");
+    const t=state.tables[m[1].toLowerCase()];if(!t)throw new Error("unknown table: "+m[1]);
+    let n=0;t.rows.forEach(r=>{if(test(r)){r[m[2]]=coerce(m[3]);n++}});
+    emit("row.update",m[1]+" x"+n+" (sql)");return{rows:[{updated:n}],plan:"update "+n+" row(s)"};
+  }
+  if(m=low.match(/^delete\s+from\s+(\w+)(.*)$/s)){
+    if(!cond)throw new Error("refused: DELETE without WHERE (safety rule)");
+    const t=state.tables[m[1]];if(!t)throw new Error("unknown table: "+m[1]);
+    const before=t.rows.length;t.rows=t.rows.filter(r=>!test(r));
+    emit("row.delete",m[1]+" x"+(before-t.rows.length)+" (sql)");
+    return{rows:[{deleted:before-t.rows.length}],plan:"delete "+(before-t.rows.length)+" row(s)"};
+  }
+  throw new Error("unsupported SQL. Try SELECT / INSERT / UPDATE … WHERE / DELETE … WHERE.");
+}
+function policyDecision(table,action,role){
+  const hits=state.policies.filter(p=>p.enabled&&p.table===table&&p.action===action&&(p.role===role||p.role==="public"||(role==="admin"&&p.role==="authenticated")));
+  return hits.length?{allow:true,why:"allowed by policy "+hits.map(p=>p.role).join(", ")}:{allow:false,why:"no enabled policy matches — deny by default"};
+}
+function healthChecks(){const out=[];
+  Object.entries(state.tables).forEach(([n,t])=>{
+    const ids=t.rows.map(r=>String(r.id));const dup=ids.filter((v,i)=>ids.indexOf(v)!==i);
+    out.push({ok:!dup.length,label:`${n}: primary keys unique`,detail:dup.length?"duplicates: "+[...new Set(dup)].join(", "):t.rows.length+" rows"});
+    if(!t.rows.length)out.push({ok:false,label:`${n}: empty table`,detail:"seed or drop it"});
+    const covered=new Set(state.policies.filter(p=>p.enabled&&p.table===n).map(p=>p.action));
+    out.push({ok:covered.size>0,label:`${n}: policy coverage`,detail:covered.size?[...covered].join(", "):"no enabled policy — deny-all"});
+  });
+  const un=state.users.filter(u=>!u.confirmed).length;
+  out.push({ok:un===0,label:"auth: all users confirmed",detail:un?un+" pending confirmation":"clean"});
+  out.push({ok:state.backups.length>0,label:"backups exist",detail:state.backups.length?state.backups.length+" snapshot(s)":"create one in Ops"});
+  out.push({ok:true,label:"no secrets stored",detail:"passwords are never persisted in this simulator"});
+  return out}
+/* hardened import */
+importJSON=function(file){
+  if(file.size>2_000_000)return toast("Import refused: file over 2 MB");
+  file.text().then(t=>{const d=JSON.parse(t,(k,v)=>["__proto__","constructor","prototype"].includes(k)?undefined:v);
+    if(!d||typeof d.tables!=="object"||!Array.isArray(d.users))throw new Error("bad schema");
+    Object.values(d.tables).forEach(tb=>{if(!Array.isArray(tb.columns)||!Array.isArray(tb.rows))throw new Error("bad table")});
+    state={...seed(),...d};state.indexes=state.indexes||[];state.backups=state.backups||[];state.sqlHistory=state.sqlHistory||[];state.jobs=state.jobs||[];
+    emit("project.import","JSON");render();toast("Project imported safely");
+  }).catch(()=>toast("Import failed: invalid or unsafe JSON"))};
+/* extra tabs */
+const nav=document.querySelector("nav.tabs");
+[["sql","⌨ SQL lab"],["schema","🧩 Schema"],["ops","🛠 Ops"]].forEach(([tab,label])=>{
+  const b=document.createElement("button");b.role="tab";b.dataset.tab=tab;b.setAttribute("aria-selected","false");b.textContent=label;
+  b.onclick=()=>{state.tab=tab;render()};nav.appendChild(b)});
+const origRender=render;
+render=function(){save();renderStats();$$("[data-tab]").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===state.tab));
+  if(state.tab==="sql")return viewSQL();if(state.tab==="schema")return viewSchema();if(state.tab==="ops")return viewOps();
+  origRender()};
+function resultTable(rows){if(!rows.length)return `<div class="empty">0 rows.</div>`;
+  const cols=Object.keys(rows[0]);
+  return `<div class="scroll"><table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${esc(r[c])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`}
+function viewSQL(){
+  $("#view").innerHTML=`<div class="grid"><section class="card"><h2>SQL lab (local engine)</h2>
+  <label>Query</label><textarea id="sqlIn" rows="4">select * from ${esc(state.table||"products")} order by id limit 20;</textarea>
+  <div class="row" style="margin-top:8px"><button id="runSql" class="primary">▶ Run (Ctrl+Enter)</button><button id="explainSql">Explain</button></div>
+  <p class="mut">Supported: SELECT cols|*|count(*) … WHERE col op value … ORDER BY … LIMIT, INSERT INTO … VALUES, UPDATE/DELETE (WHERE required — safety rule). Runs against your real local tables and emits realtime events.</p>
+  <h2 style="margin-top:14px">Examples</h2>
+  ${["select name, price from products where stock > 10 order by price desc;","select count(*) from orders where status = 'paid';","insert into posts (id, title, author, likes) values ('b2', 'Harbor notes', 'Ada', 3);","update products set stock = 40 where id = 'p1';"].map(q=>`<button class="item" data-example="${esc(q)}"><span><code>${esc(q)}</code></span></button>`).join("")}
+  <h2 style="margin-top:14px">History</h2><div id="sqlHist">${state.sqlHistory.length?state.sqlHistory.slice(0,8).map(q=>`<button class="item" data-example="${esc(q)}"><span><code>${esc(q)}</code></span></button>`).join(""):'<div class="empty">No queries yet.</div>'}</div>
+  </section><section class="card"><h2>Result</h2><div id="sqlOut"><div class="empty">Run a query.</div></div>
+  <h2 style="margin-top:14px">Plan</h2><pre id="sqlPlan">—</pre>
+  <h2 style="margin-top:14px">CSV / DDL</h2><div class="row">
+  <button id="csvOut">Export ${esc(state.table||"table")} CSV</button><button id="ddlOut">Export schema.sql</button></div>
+  <label>Import CSV into current table (header row required)</label><input id="csvIn" type="file" accept=".csv,text/csv">
+  </section></div>`;
+  const run=()=>{const q=$("#sqlIn").value;
+    try{const{rows,plan}=runSQL(q);$("#sqlOut").innerHTML=resultTable(rows);$("#sqlPlan").textContent=plan;
+      state.sqlHistory=[q,...state.sqlHistory.filter(x=>x!==q)].slice(0,20);save();renderStats();toast("Query executed locally")}
+    catch(e){$("#sqlOut").innerHTML=`<div class="empty">⚠️ ${esc(e.message)}</div>`;$("#sqlPlan").textContent="error"}};
+  $("#runSql").onclick=run;$("#explainSql").onclick=run;
+  $("#sqlIn").addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter")run()});
+  $$("[data-example]").forEach(b=>b.onclick=()=>{$("#sqlIn").value=b.dataset.example});
+  $("#csvOut").onclick=()=>{const t=state.tables[state.table];if(t)dl(state.table+".csv",toCSV(t))};
+  $("#ddlOut").onclick=()=>dl("schema.sql",ddl());
+  $("#csvIn").onchange=e=>{const f=e.target.files[0];if(!f)return;if(f.size>1_000_000)return toast("CSV over 1 MB refused");
+    f.text().then(txt=>{const rows=parseCSV(txt);if(rows.length<2)return toast("CSV needs a header + rows");
+      const head=rows[0].map(s=>s.trim());const t=state.tables[state.table];
+      let added=0,skipped=0;rows.slice(1).forEach(r=>{const obj={};t.columns.forEach(c=>obj[c]=c==="id"?uid():"");
+        head.forEach((h,i)=>{if(t.columns.includes(h))obj[h]=coerce(r[i]??"")});
+        if(t.rows.some(x=>String(x.id)===String(obj.id))){skipped++;return}t.rows.push(obj);added++});
+      emit("row.insert",state.table+" csv x"+added);render();toast(`CSV imported: ${added} added, ${skipped} duplicate-id skipped`)})};
+}
+function viewSchema(){
+  const names=Object.keys(state.tables);
+  const rels=[];names.forEach(n=>state.tables[n].columns.forEach(c=>{
+    if(c.endsWith("_id")){const target=names.find(x=>x===c.slice(0,-3)||x===c.slice(0,-3)+"s");if(target)rels.push(`${n}.${c} → ${target}.id`)}}));
+  $("#view").innerHTML=`<div class="grid"><section class="card"><h2>Schema diagram</h2>
+  ${names.map(n=>{const t=state.tables[n];return `<div class="card" style="margin:8px 0;background:var(--panel2)"><b>🗄 ${esc(n)}</b> <span class="mut">${t.rows.length} rows</span>
+    ${t.columns.map(c=>`<div class="item"><span>${c==="id"?"🔑":"·"} ${esc(c)}</span><code>${inferType(t,c)}</code></div>`).join("")}</div>`}).join("")||'<div class="empty">No tables.</div>'}
+  <h2 style="margin-top:14px">Relationships (inferred)</h2>${rels.length?rels.map(r=>`<div class="item"><span><code>${esc(r)}</code></span></div>`).join(""):'<div class="empty">No *_id columns found. Add e.g. product_id to orders to infer a relationship.</div>'}
+  </section><section class="card"><h2>Add column</h2>
+  <label>Table</label><select id="acTable">${names.map(n=>`<option>${esc(n)}</option>`).join("")}</select>
+  <label>Column name</label><input id="acName" placeholder="e.g. product_id">
+  <button id="addCol" class="primary" style="width:100%;margin-top:9px">Add column</button>
+  <h2 style="margin-top:16px">Indexes</h2>
+  <label>Table</label><select id="ixTable">${names.map(n=>`<option>${esc(n)}</option>`).join("")}</select>
+  <label>Column</label><input id="ixCol" placeholder="e.g. stock">
+  <button id="addIx" class="primary" style="width:100%;margin-top:9px">Create index</button>
+  <div style="margin-top:8px">${state.indexes.length?state.indexes.map((i,x)=>`<div class="item"><span><code>${esc(i.name)}</code> on ${esc(i.table)}(${esc(i.column)})</span><button data-delix="${x}">Drop</button></div>`).join(""):'<div class="empty">No indexes. The SQL lab planner will use them.</div>'}</div>
+  <h2 style="margin-top:16px">Policy tester</h2>
+  <label>Table</label><select id="ptTable">${names.map(n=>`<option>${esc(n)}</option>`).join("")}</select>
+  <div class="row"><select id="ptAction" aria-label="Action"><option>select</option><option>insert</option><option>update</option><option>delete</option></select>
+  <select id="ptRole" aria-label="Role"><option>public</option><option>authenticated</option><option>admin</option></select></div>
+  <button id="ptRun" class="primary" style="width:100%;margin-top:9px">Test decision</button>
+  <div id="ptOut" style="margin-top:8px"></div>
+  <button id="ddlOut2" style="width:100%;margin-top:12px">Export schema.sql (DDL + RLS)</button>
+  </section></div>`;
+  $("#addCol").onclick=()=>{const t=state.tables[$("#acTable").value];const c=$("#acName").value.trim().replace(/\W+/g,"_");
+    if(!c||t.columns.includes(c))return toast("Pick a new column name");t.columns.push(c);t.rows.forEach(r=>r[c]="");
+    emit("table.alter",$("#acTable").value+" +"+c);render();toast("Column added")};
+  $("#addIx").onclick=()=>{const tb=$("#ixTable").value,c=$("#ixCol").value.trim();
+    if(!state.tables[tb].columns.includes(c))return toast("Unknown column for "+tb);
+    state.indexes.push({name:`idx_${tb}_${c}`,table:tb,column:c});render();toast("Index created — try the SQL lab plan")};
+  $$("[data-delix]").forEach(b=>b.onclick=()=>{state.indexes.splice(+b.dataset.delix,1);render()});
+  $("#ptRun").onclick=()=>{const d=policyDecision($("#ptTable").value,$("#ptAction").value,$("#ptRole").value);
+    $("#ptOut").innerHTML=`<div class="card" style="padding:10px">${d.allow?"✅ <b>ALLOW</b>":"⛔ <b>DENY</b>"} — ${esc(d.why)}<div class="mut">Prototype decision only; a real backend enforces this server-side.</div></div>`};
+  $("#ddlOut2").onclick=()=>dl("schema.sql",ddl());
+}
+function viewOps(){
+  const checks=healthChecks();
+  $("#view").innerHTML=`<div class="grid"><section class="card"><h2>Health checks</h2>
+  ${checks.map(c=>`<div class="item"><span>${c.ok?"✅":"⚠️"} ${esc(c.label)}</span><small class="mut">${esc(c.detail)}</small></div>`).join("")}
+  <h2 style="margin-top:16px">Backups (local snapshots)</h2>
+  <button id="mkBackup" class="primary" style="width:100%">Create backup snapshot</button>
+  <div style="margin-top:8px">${state.backups.length?state.backups.map((b,i)=>`<div class="item"><span>${esc(b.at)}</span><button data-restore="${i}">Restore</button><button data-delbak="${i}" class="danger">Delete</button></div>`).join(""):'<div class="empty">No backups yet.</div>'}</div>
+  <h2 style="margin-top:16px">Audit export</h2>
+  <button id="auditCsv" style="width:100%">Export event log CSV</button>
+  </section><section class="card"><h2>Edge functions (local templates)</h2>
+  <label>Template</label><select id="fnTpl"><option value="hello">hello — greet by name</option><option value="count">count-rows — count a table</option><option value="validate">validate-email</option></select>
+  <label>Input JSON</label><textarea id="fnIn" rows="3">{"name":"Ada","table":"products","email":"ada@example.test"}</textarea>
+  <button id="fnRun" class="primary" style="width:100%;margin-top:9px">Invoke locally</button>
+  <pre id="fnOut" style="margin-top:9px">—</pre>
+  <p class="mut">Templates only — no arbitrary code execution, by design (security).</p>
+  <h2 style="margin-top:16px">Scheduled jobs (while page is open)</h2>
+  <div class="row"><input id="jobName" placeholder="job name"><input id="jobEvery" type="number" min="1" value="5" aria-label="Every minutes"><button id="addJob">Add job</button></div>
+  <div style="margin-top:8px">${state.jobs.map(j=>`<div class="item"><span><b>${esc(j.name)}</b> · every ${j.everyMin} min ${j.last?"· last "+esc(j.last):""}</span>
+    <span class="badge ${j.on?"on":"off"}">${j.on?"on":"off"}</span>
+    <button data-jobrun="${j.id}">Run now</button><button data-jobtoggle="${j.id}">${j.on?"Stop":"Start"}</button><button data-jobdel="${j.id}" class="danger">✕</button></div>`).join("")||'<div class="empty">No jobs.</div>'}</div>
+  </section></div>`;
+  $("#mkBackup").onclick=()=>{const snap=JSON.parse(JSON.stringify({...state,backups:[]}));
+    state.backups.unshift({at:new Date().toLocaleString(),data:snap});state.backups=state.backups.slice(0,10);
+    emit("backup.create","snapshot");render();toast("Backup created")};
+  $$("[data-restore]").forEach(b=>b.onclick=()=>{if(!confirm("Restore this backup? Current state will be replaced."))return;
+    const keep=state.backups;state=JSON.parse(JSON.stringify(state.backups[+b.dataset.restore].data));state.backups=keep;state.tab="ops";render();toast("Backup restored")});
+  $$("[data-delbak]").forEach(b=>b.onclick=()=>{state.backups.splice(+b.dataset.delbak,1);render()});
+  $("#auditCsv").onclick=()=>dl("baseharbor-audit.csv","type,detail,at\n"+state.events.map(e=>[e.type,e.detail,e.at].map(csvEsc).join(",")).join("\n"));
+  $("#fnRun").onclick=()=>{let input;try{input=JSON.parse($("#fnIn").value)}catch{return toast("Input must be JSON")}
+    const tpl=$("#fnTpl").value;let out;
+    if(tpl==="hello")out={message:"Hello, "+(input.name||"harbor")+"!"};
+    else if(tpl==="count"){const t=state.tables[input.table];out=t?{table:input.table,count:t.rows.length}:{error:"unknown table"}}
+    else out={email:input.email||"",valid:/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(input.email||"")};
+    $("#fnOut").textContent=JSON.stringify({data:out,error:null,ranAt:new Date().toLocaleTimeString()},null,2);
+    emit("function.invoke",tpl)};
+  const runJob=j=>{j.last=new Date().toLocaleTimeString();emit("job.run",j.name);save();if(state.tab==="ops")render();toast("Job ran: "+j.name)};
+  $("#addJob").onclick=()=>{const n=$("#jobName").value.trim();if(!n)return toast("Name the job");
+    state.jobs.push({id:uid(),name:n,everyMin:Math.max(1,+$("#jobEvery").value||5),on:false,last:null});render()};
+  $$("[data-jobrun]").forEach(b=>b.onclick=()=>runJob(state.jobs.find(j=>j.id===b.dataset.jobrun)));
+  $$("[data-jobtoggle]").forEach(b=>b.onclick=()=>{const j=state.jobs.find(x=>x.id===b.dataset.jobtoggle);j.on=!j.on;
+    clearInterval(timers[j.id]);if(j.on)timers[j.id]=setInterval(()=>runJob(j),j.everyMin*60000);render()});
+  $$("[data-jobdel]").forEach(b=>b.onclick=()=>{clearInterval(timers[b.dataset.jobdel]);state.jobs=state.jobs.filter(j=>j.id!==b.dataset.jobdel);render()});
+}
+document.addEventListener("keydown",e=>{const tag=document.activeElement.tagName;
+  if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT")return;
+  const map={"7":"sql","8":"schema","9":"ops"};if(map[e.key]){state.tab=map[e.key];render()}});
+render();
+})();
+
+</script></body></html>
