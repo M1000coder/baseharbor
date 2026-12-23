@@ -1,12 +1,12 @@
 # BaseHarbor
 
-![BaseHarbor hero](assets/hero.png)
+![BaseHarbor hero](assets/hero.svg)
 
 **Your backend, safe in harbor — tables, a real local SQL lab, auth, storage, realtime and policy testing, simulated honestly offline.**
 
 Free forever (MIT) · No account · No build step · No tracking · Your data stays in your browser.
 
-![BaseHarbor logo](assets/logo.png)
+![BaseHarbor logo](assets/logo.svg)
 
 ## Quick start
 
@@ -46,10 +46,8 @@ One self-contained `index.html`: inline CSS + vanilla JS, a single `state` objec
 ```
 .
 ├── index.html                  # the entire application (HTML + CSS + JS)
-├── assets/hero.png             # original hero artwork (1600×900)
-├── assets/logo.png             # original logo (512×512)
-├── assets/logo.svg             # original vector logo
-├── assets/social-preview.png   # social preview (1280×640)
+├── assets/hero.svg             # original hero artwork (vector, 1600×900) — also used as social preview
+├── assets/logo.svg             # original logo (vector)
 ├── docs/PARITY_AND_LIMITS.md   # honest capability comparison
 ├── tests/test.mjs              # Node test suite (no dependencies)
 ├── LICENSE                     # MIT

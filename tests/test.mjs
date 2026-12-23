@@ -24,10 +24,10 @@ for (const k of ["viewTables", "viewAuth", "viewStorage", "viewRealtime", "viewA
 /* ---- Pro upgrade checks ---- */
 import { readFileSync as _rf } from "node:fs";
 const pngSize=f=>{const b=_rf(join(root,f));return b.subarray(1,4).toString()==="PNG"?[b.readUInt32BE(16),b.readUInt32BE(20)]:null};
-check("hero.png 1600x900", JSON.stringify(pngSize("assets/hero.png"))==="[1600,900]");
-check("logo.png 512x512", JSON.stringify(pngSize("assets/logo.png"))==="[512,512]");
-check("social-preview.png 1280x640", JSON.stringify(pngSize("assets/social-preview.png"))==="[1280,640]");
-check("README shows hero + logo", readme.includes("assets/hero.png") && readme.includes("assets/logo.png"));
+check("hero.svg is rich vector artwork", readFileSync(join(root,"assets/hero.svg"),"utf8").includes("<svg") && readFileSync(join(root,"assets/hero.svg"),"utf8").includes("<text"));
+check("logo.svg exists", existsSync(join(root,"assets/logo.svg")));
+check("og:image uses hero.svg", html.includes("og:image") && html.includes("assets/hero.svg"));
+check("README shows hero + logo", readme.includes("assets/hero.svg") && readme.includes("assets/logo.svg"));
 check("CSP + og:image", html.includes("Content-Security-Policy") && html.includes("og:image"));
 check("no external resources", !/(src|href)="https?:\/\//.test(html));
 const allText=html+readme+license+logo;
