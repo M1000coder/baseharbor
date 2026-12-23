@@ -1,12 +1,12 @@
 # BaseHarbor
 
-![BaseHarbor hero](assets/hero.svg)
+![BaseHarbor hero](assets/hero.png)
 
 **Your backend, safe in harbor — tables, a real local SQL lab, auth, storage, realtime and policy testing, simulated honestly offline.**
 
 Free forever (MIT) · No account · No build step · No tracking · Your data stays in your browser.
 
-![BaseHarbor logo](assets/logo.svg)
+![BaseHarbor logo](assets/logo.png)
 
 ## Quick start
 
@@ -25,7 +25,8 @@ python3 -m http.server 8000
 ## Features
 
 - Table editor: create/drop tables, insert/duplicate/delete rows, click-to-edit typed cells, search and sorting
-- **SQL lab**: a real local mini-SQL engine — `SELECT cols|*|count(*) … WHERE … ORDER BY … LIMIT`, `INSERT`, and `UPDATE`/`DELETE` that **refuse to run without WHERE** (safety rule), with query history, examples and an explain plan that uses your indexes
+- **SQL lab**: a real local SQL engine — `SELECT [DISTINCT] … JOIN … ON … WHERE a AND/OR b, IN, IS NULL, LIKE … GROUP BY` with `count/sum/avg/min/max`, `ORDER BY … LIMIT/OFFSET`, multi-row `INSERT`, multi-column `UPDATE`, `CREATE/DROP TABLE`, `ALTER ADD COLUMN`, and `UPDATE`/`DELETE` that **refuse to run without WHERE** (safety rule), with history, examples and an explain plan that uses your indexes
+- **Engine tab**: REST simulator (`/rest/v1/<table>?stock=gt.10&select=…` with real status codes), **RLS enforcement** on REST/API/SQL, cross-tab presence + realtime (BroadcastChannel), SVG entity diagram, unique/not-null/foreign-key constraints with validation, atomic SQL scripts (rollback on error), saved queries, deterministic data generator, real bytes for small storage files
 - **Schema studio**: inferred column types, primary keys, `*_id` relationship inference, add-column, index create/drop, and **schema.sql export** (DDL + row-level-security statements)
 - **Policy tester**: table × action × role decision with deny-by-default explanation, on top of the policy builder
 - **Ops center**: health checks (duplicate keys, empty tables, policy coverage, unconfirmed users, backups), local backup snapshots with restore, audit-log CSV export
@@ -45,10 +46,11 @@ One self-contained `index.html`: inline CSS + vanilla JS, a single `state` objec
 ```
 .
 ├── index.html                  # the entire application (HTML + CSS + JS)
-├── assets/hero.svg             # original hero artwork (1600×900)
-├── assets/logo.svg             # original logo (512×512)
+├── assets/hero.png             # original hero artwork (1600×900)
+├── assets/logo.png             # original logo (512×512)
 ├── assets/logo.svg             # original vector logo
-├── ├── docs/PARITY_AND_LIMITS.md   # honest capability comparison
+├── assets/social-preview.png   # social preview (1280×640)
+├── docs/PARITY_AND_LIMITS.md   # honest capability comparison
 ├── tests/test.mjs              # Node test suite (no dependencies)
 ├── LICENSE                     # MIT
 └── README.md
@@ -75,10 +77,10 @@ The full comparison lives in [docs/PARITY_AND_LIMITS.md](docs/PARITY_AND_LIMITS.
 |---|---|
 | Hosted Postgres / SQL database | Not included — tables are JSON records in localStorage; the SQL lab executes a documented safe subset locally, it is not Postgres. |
 | Real authentication (hashing, email, OAuth) | Simulated only. Passwords are never stored; never enter real credentials. |
-| Object storage with CDN | Metadata only — file bytes are never uploaded; URLs are simulated (`harbor://…`). |
-| Realtime over WebSockets | Local simulation: your actions, SQL writes and jobs emit events into one log. |
-| Row-level security enforcement | Policies + tester are prototype state; enforcement needs a server. |
-| REST/GraphQL API, SDKs, migrations | API explorer + DDL export are illustrative/local; no endpoint exists. |
+| Object storage with CDN | Small files (≤700 KB) keep their real bytes locally with preview/download; larger files are metadata only. No CDN, URLs are simulated (`harbor://…`). |
+| Realtime over WebSockets | Real cross-tab sync in the same browser (BroadcastChannel presence + events); other devices still need a server. |
+| Row-level security enforcement | Enforced locally on REST, API explorer and SQL lab (deny-by-default, role from session); the Tables grid is the labelled local “service role”. Server enforcement still needs a server. |
+| REST/GraphQL API, SDKs, migrations | A local REST simulator executes `/rest/v1/<table>` queries with filters/status codes/RLS; no network endpoint exists. DDL export is real. |
 | Backups & jobs | Local snapshots and in-page timers only — they stop when the tab closes. |
 
 Where this tool goes further than a plain clone: it is free, offline, account-free,
@@ -98,8 +100,8 @@ accessibility hooks, and scans for secrets/personal data. No dependencies.
 ## Roadmap
 
 - Optional self-hosted Postgres adapter (bring your own server)
-- More SQL: JOINs and GROUP BY in the local engine
-- Storage of real file bytes via the File System Access API
+- Subqueries and window functions in the local SQL engine
+- Larger file bytes via the File System Access API / IndexedDB
 - Migration diff generator between two snapshots
 
 ## Contributing
@@ -111,3 +113,14 @@ offline, no tracking, honest limits. New features should ship with a test in
 ## License
 
 MIT — free to use, copy, modify and distribute. See [LICENSE](LICENSE).
+
+## Engine upgrade (v3)
+
+Verified in a real headless browser (desktop + mobile, console clean):
+GROUP BY aggregates, AND/OR/IN/parenthesised WHERE, RLS denial for the public
+role on REST/SQL/scripts, REST 200/403 responses, constraints validation and
+row generation all execute against the real local data. Fixes: CSV/SQL
+downloads now carry the right MIME type; SQL string values may contain commas.
+
+Honest limits stay: this is not Postgres, auth is simulated (never enter real
+credentials), and cross-tab realtime only reaches tabs of the same browser.

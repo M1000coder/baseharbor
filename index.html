@@ -15,6 +15,8 @@ table{width:100%;border-collapse:collapse;overflow:hidden}th,td{border-bottom:1p
 .empty{border:1px dashed var(--line);border-radius:12px;padding:22px;text-align:center;color:var(--mut)}pre{background:#051014;border:1px solid var(--line);border-radius:10px;padding:11px;overflow:auto;white-space:pre-wrap}code{color:#5eead4}kbd{background:#051014;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#0d2b33;border:1px solid var(--acc);padding:10px 16px;border-radius:99px;opacity:0;pointer-events:none;transition:.25s}.toast.show{opacity:1}
 @media(max-width:900px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style><style id="v3css">button{min-height:38px}input,select,textarea{min-height:38px}.grid>*{min-width:0}
+@media(max-width:560px){.stats{grid-template-columns:repeat(2,1fr)}header label input[type=file]{max-width:240px}table{font-size:13px}}
 </style></head><body>
 <header><img class="logo" src="assets/logo.svg" alt=""><div><h1>BaseHarbor</h1><div class="mut">Database · Auth · Storage · Realtime — simulated locally, free</div></div><div class="sp"></div>
 <button id="seedBtn">Reset demo data</button><button id="exportJson">Export JSON</button>
@@ -58,7 +60,7 @@ function searchBar(ph){return `<input id="search" type="search" placeholder="${p
 function viewTables(){const names=Object.keys(state.tables);if(!state.tables[state.table])state.table=names[0];
  const t=state.tables[state.table];
  $("#view").innerHTML=`<div class="grid"><section class="card"><h2>Tables</h2>${names.map(n=>`<button class="item" data-table="${esc(n)}" aria-selected="${n===state.table}"><span>${esc(n)}</span><small class="mut">${state.tables[n].rows.length} rows</small></button>`).join("")||'<div class="empty">No tables yet.</div>'}
- <label>New table name</label><input id="newTable" placeholder="e.g. comments"><label>Columns (comma separated)</label><input id="newCols" placeholder="id, body, author">
+ <label for="newTable">New table name</label><input id="newTable" placeholder="e.g. comments"><label for="newCols">Columns (comma separated)</label><input id="newCols" placeholder="id, body, author">
  <button id="createTable" class="primary" style="width:100%;margin-top:9px">Create table</button>
  <button id="dropTable" class="danger" style="width:100%;margin-top:7px">Drop selected table</button></section>
  <section class="card"><h2>${esc(state.table)} · ${t?t.rows.length:0} rows</h2>${searchBar("Search rows…")}
@@ -181,7 +183,7 @@ function viewPolicies(){$("#view").innerHTML=`<div class="grid"><section class="
  $("#addPolicy").onclick=()=>{state.policies.push({id:uid(),table:$("#pTable").value,action:$("#pAction").value,role:$("#pRole").value,enabled:true});render();toast("Policy added")}}
 /* ---- global ---- */
 $$("[data-tab]").forEach(b=>b.onclick=()=>{state.tab=b.dataset.tab;render()});
-function download(name,text){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"application/json"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
+function download(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:type||(name.endsWith(".csv")?"text/csv":name.endsWith(".sql")?"text/plain":"application/json")}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
 function exportJSON(){download("baseharbor-project.json",JSON.stringify(state,null,2));toast("Project exported")}
 function importJSON(file){file.text().then(t=>{const d=JSON.parse(t);if(!d.tables||!d.users)throw new Error("bad");state={...seed(),...d};emit("project.import","JSON");render();toast("Project imported")}).catch(()=>toast("Import failed: invalid JSON"))}
 $("#exportJson").onclick=exportJSON;$("#importJson").onchange=e=>e.target.files[0]&&importJSON(e.target.files[0]);
@@ -201,7 +203,7 @@ state.backups=Array.isArray(state.backups)?state.backups:[];
 state.sqlHistory=Array.isArray(state.sqlHistory)?state.sqlHistory:[];
 state.jobs=Array.isArray(state.jobs)?state.jobs:[{id:uid(),name:"nightly-health-check",everyMin:60,on:false,last:null}];
 const timers={};
-function dl(name,text,type){download(name,text)} /* download() sets json type; fine for text payloads */
+function dl(name,text,type){download(name,text,type)}
 function csvEsc(v){v=String(v??"");return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
 function toCSV(t){return [t.columns.join(",")].concat(t.rows.map(r=>t.columns.map(c=>csvEsc(r[c])).join(","))).join("\n")}
 function parseCSV(text){const rows=[];let row=[],cur="",q=false;
@@ -221,51 +223,157 @@ function ddl(){return Object.entries(state.tables).map(([n,t])=>
   +Object.keys(state.tables).map(n=>`alter table public.${n} enable row level security;`).join("\n")
   +(state.policies.length?"\n"+state.policies.filter(p=>p.enabled).map(p=>`create policy "${p.table}_${p.action}_${p.role}" on public.${p.table} for ${p.action} to ${p.role} using (true);`).join("\n"):"")+"\n"}
 /* --- mini SQL engine (real, local, safe subset) --- */
+/*ENGINE-PURE-START*/
+function splitTop(str,sep){const out=[];let cur="",q=false,depth=0;
+ for(let i=0;i<str.length;i++){const c=str[i];
+  if(q){cur+=c;if(c==="'"){if(str[i+1]==="'"){cur+="'";i++}else q=false}continue}
+  if(c==="'"){q=true;cur+=c;continue}
+  if(c==="(")depth++;if(c===")")depth--;
+  if(depth===0&&str.slice(i,i+sep.length).toLowerCase()===sep.toLowerCase()&&
+     (sep.trim()===","||sep.startsWith(" ")||(/\s/.test(str[i-1]||" ")&&/\s/.test(str[i+sep.length]||" ")))){
+    out.push(cur.trim());cur="";i+=sep.length-1;continue}
+  cur+=c}
+ if(cur.trim())out.push(cur.trim());return out}
+function sqlVal(tok){tok=String(tok).trim();
+ if(/^null$/i.test(tok))return null;
+ if(/^'.*'$/.test(tok))return tok.slice(1,-1).replace(/''/g,"'");
+ return coerce(tok)}
+function rowVal(row,col){if(col in row)return row[col];
+ const bare=col.split(".").pop();return row[bare]}
+function evalWhere(expr,row){
+ expr=expr.trim();
+ if(expr.startsWith("(")&&expr.endsWith(")")){
+   let d=0,wrap=true;for(let i=0;i<expr.length;i++){if(expr[i]==="(")d++;if(expr[i]===")")d--;if(d===0&&i<expr.length-1){wrap=false;break}}
+   if(wrap)return evalWhere(expr.slice(1,-1),row)}
+ const ors=splitTop(expr," or ");if(ors.length>1)return ors.some(e=>evalWhere(e,row));
+ const ands=splitTop(expr," and ");if(ands.length>1)return ands.every(e=>evalWhere(e,row));
+ let m;
+ if(m=expr.match(/^not\s+(.+)$/is))return !evalWhere(m[1],row);
+ if(m=expr.match(/^([\w.]+)\s+is\s+(not\s+)?null$/i)){const v=rowVal(row,m[1]);return m[2]?(v!=null&&v!==""):(v==null||v==="")}
+ if(m=expr.match(/^([\w.]+)\s+(not\s+)?in\s*\((.+)\)$/is)){
+   const vals=splitTop(m[3],",").map(sqlVal);const hit=vals.some(v=>String(rowVal(row,m[1]))===String(v));return m[2]?!hit:hit}
+ if(m=expr.match(/^([\w.]+)\s*(>=|<=|<>|!=|=|>|<|ilike|like)\s*(.+)$/is)){
+   const a=rowVal(row,m[1]),b=sqlVal(m[3]),op=m[2].toLowerCase();
+   switch(op){case"=":return String(a)===String(b);case"<>":case"!=":return String(a)!==String(b);
+    case">":return Number(a)>Number(b);case"<":return Number(a)<Number(b);
+    case">=":return Number(a)>=Number(b);case"<=":return Number(a)<=Number(b);
+    case"like":case"ilike":{const pat=String(b).replace(/%/g,".*").replace(/_/g,".");
+      return new RegExp("^"+pat+"$",op==="ilike"?"i":"").test(String(a??""))}}}
+ throw new Error("unsupported WHERE condition: "+expr)}
+function aggregate(fn,col,rows){
+ if(fn==="count")return rows.length;
+ const nums=rows.map(r=>Number(rowVal(r,col))).filter(n=>!isNaN(n));
+ if(!nums.length)return null;
+ if(fn==="sum")return nums.reduce((a,b)=>a+b,0);
+ if(fn==="avg")return Math.round(nums.reduce((a,b)=>a+b,0)/nums.length*100)/100;
+ if(fn==="min")return Math.min(...nums);if(fn==="max")return Math.max(...nums);
+ throw new Error("unknown aggregate "+fn)}
 function runSQL(sqlRaw){
-  const sql=sqlRaw.trim().replace(/;$/,"");const low=sql.toLowerCase();
-  const whereMatch=low.match(/\bwhere\s+(\w+)\s*(>=|<=|<>|=|>|<|ilike)\s*('[^']*'|[\w.\-]+)/);
-  const cond=whereMatch?{col:whereMatch[1],op:whereMatch[2],val:coerce(whereMatch[3])}:null;
-  const test=r=>{if(!cond)return true;const a=r[cond.col],b=cond.val;
-    switch(cond.op){case"=":return String(a)===String(b);case"<>":return String(a)!==String(b);
-      case">":return Number(a)>Number(b);case"<":return Number(a)<Number(b);
-      case">=":return Number(a)>=Number(b);case"<=":return Number(a)<=Number(b);
-      case"ilike":return String(a).toLowerCase().includes(String(b).replace(/%/g,"").toLowerCase())}return true};
-  let m;
-  if(m=low.match(/^select\s+(.+?)\s+from\s+(\w+)(.*)$/s)){
-    const t=state.tables[m[2]];if(!t)throw new Error("unknown table: "+m[2]);
-    let rows=t.rows.filter(test);const scanned=t.rows.length;
-    const ord=m[3].match(/order\s+by\s+(\w+)(\s+desc)?/);if(ord)rows=[...rows].sort((a,b)=>String(a[ord[1]]??"").localeCompare(String(b[ord[1]]??""),undefined,{numeric:true})*(ord[2]?-1:1));
-    const lim=m[3].match(/limit\s+(\d+)/);if(lim)rows=rows.slice(0,+lim[1]);
-    if(m[1].trim()==="count(*)")return{rows:[{count:rows.length}],plan:`seq scan ${m[2]} · scanned ${scanned} · matched ${rows.length}`};
-    const cols=m[1].trim()==="*"?t.columns:m[1].split(",").map(s=>s.trim());
-    cols.forEach(c=>{if(!t.columns.includes(c))throw new Error("unknown column: "+c)});
-    const idx=cond&&state.indexes.find(i=>i.table===m[2]&&i.column===cond.col);
-    return{rows:rows.map(r=>Object.fromEntries(cols.map(c=>[c,r[c]]))),
-      plan:(idx?`index scan ${idx.name}`:`seq scan ${m[2]}`)+` · scanned ${scanned} · returned ${rows.length}`+(cond&&!idx?` · tip: create an index on ${m[2]}(${cond.col})`:"")};
-  }
-  if(m=sql.match(/^insert\s+into\s+(\w+)\s*\(([^)]+)\)\s*values\s*\((.+)\)$/is)){
-    const t=state.tables[m[1].toLowerCase()];if(!t)throw new Error("unknown table: "+m[1]);
-    const cols=m[2].split(",").map(s=>s.trim());const vals=m[3].split(",").map(coerce);
-    if(cols.length!==vals.length)throw new Error("column/value count mismatch");
-    const r={};t.columns.forEach(c=>r[c]=c==="id"?uid():"");cols.forEach((c,i)=>r[c]=vals[i]);
-    if(t.rows.some(x=>String(x.id)===String(r.id)))throw new Error("duplicate primary key: "+r.id);
-    t.rows.push(r);emit("row.insert",m[1]+"/"+r.id+" (sql)");return{rows:[r],plan:"insert 1 row"};
-  }
-  if(m=sql.match(/^update\s+(\w+)\s+set\s+(\w+)\s*=\s*('[^']*'|[\w.\-]+)(.*)$/is)){
-    if(!cond)throw new Error("refused: UPDATE without WHERE (safety rule)");
-    const t=state.tables[m[1].toLowerCase()];if(!t)throw new Error("unknown table: "+m[1]);
-    let n=0;t.rows.forEach(r=>{if(test(r)){r[m[2]]=coerce(m[3]);n++}});
-    emit("row.update",m[1]+" x"+n+" (sql)");return{rows:[{updated:n}],plan:"update "+n+" row(s)"};
-  }
-  if(m=low.match(/^delete\s+from\s+(\w+)(.*)$/s)){
-    if(!cond)throw new Error("refused: DELETE without WHERE (safety rule)");
-    const t=state.tables[m[1]];if(!t)throw new Error("unknown table: "+m[1]);
-    const before=t.rows.length;t.rows=t.rows.filter(r=>!test(r));
-    emit("row.delete",m[1]+" x"+(before-t.rows.length)+" (sql)");
-    return{rows:[{deleted:before-t.rows.length}],plan:"delete "+(before-t.rows.length)+" row(s)"};
-  }
-  throw new Error("unsupported SQL. Try SELECT / INSERT / UPDATE … WHERE / DELETE … WHERE.");
+ const sql=String(sqlRaw).trim().replace(/;$/,"");let m;
+ if(m=sql.match(/^create\s+table\s+(\w+)\s*\((.+)\)$/is)){
+   const name=m[1].toLowerCase();if(state.tables[name])throw new Error("table already exists: "+name);
+   let cols=splitTop(m[2],",").map(c=>c.trim().split(/\s+/)[0].replace(/\W+/g,"_")).filter(Boolean);
+   if(!cols.includes("id"))cols=["id",...cols];
+   state.tables[name]={columns:cols,rows:[]};emit("table.create",name+" (sql)");
+   return{rows:[{created:name,columns:cols.join(", ")}],plan:"create table "+name}}
+ if(m=sql.match(/^drop\s+table\s+(\w+)$/i)){
+   const name=m[1].toLowerCase();if(!state.tables[name])throw new Error("unknown table: "+name);
+   delete state.tables[name];emit("table.drop",name+" (sql)");
+   return{rows:[{dropped:name}],plan:"drop table "+name}}
+ if(m=sql.match(/^alter\s+table\s+(\w+)\s+add\s+column\s+(\w+)/i)){
+   const t=state.tables[m[1].toLowerCase()];if(!t)throw new Error("unknown table: "+m[1]);
+   if(t.columns.includes(m[2]))throw new Error("column already exists: "+m[2]);
+   t.columns.push(m[2]);t.rows.forEach(r=>r[m[2]]="");emit("table.alter",m[1]+" +"+m[2]);
+   return{rows:[{added:m[2]}],plan:"alter table "+m[1]}}
+ if(m=sql.match(/^select\s+(distinct\s+)?(.+?)\s+from\s+(\w+)(.*)$/is)){
+   const distinct=!!m[1],tname=m[3].toLowerCase(),t=state.tables[tname];
+   if(!t)throw new Error("unknown table: "+tname);
+   let rest=m[4]||"";
+   let rows=t.rows.map(r=>{const o={...r};t.columns.forEach(c=>o[tname+"."+c]=r[c]);return o});
+   const scanned=rows.length;let planParts=["seq scan "+tname];
+   const jm=rest.match(/^\s+join\s+(\w+)\s+on\s+([\w.]+)\s*=\s*([\w.]+)(.*)$/is);
+   if(jm){const jname=jm[1].toLowerCase(),jt=state.tables[jname];
+     if(!jt)throw new Error("unknown table: "+jname);
+     const joined=[];
+     for(const a of rows)for(const b of jt.rows){
+       const bo={};jt.columns.forEach(c=>{bo[jname+"."+c]=b[c];if(!(c in a))bo[c]=b[c]});
+       const cand={...a,...bo};
+       if(String(rowVal(cand,jm[2]))===String(rowVal(cand,jm[3])))joined.push(cand)}
+     rows=joined;rest=jm[4]||"";planParts.push("hash join "+jname+" ("+rows.length+" matched)")}
+   const clause=(kw,next)=>{const mm=rest.match(new RegExp("\\b"+kw+"\\s+(.+?)(?=\\b(?:"+next+")\\b|$)","is"));return mm?mm[1].trim():null};
+   const where=clause("where","group\\s+by|order\\s+by|limit|offset");
+   if(where){rows=rows.filter(r=>evalWhere(where,r));
+     const firstCol=(where.match(/([\w.]+)\s*(?:>=|<=|<>|!=|=|>|<)/)||[])[1];
+     const idx=firstCol&&state.indexes&&state.indexes.find(i=>i.table===tname&&i.column===firstCol.split(".").pop());
+     planParts[0]=idx?"index scan "+idx.name:planParts[0]}
+   const groupBy=clause("group\\s+by","order\\s+by|limit|offset");
+   const orderBy=clause("order\\s+by","limit|offset");
+   const limitM=rest.match(/\blimit\s+(\d+)/i),offsetM=rest.match(/\boffset\s+(\d+)/i);
+   const colSpecs=splitTop(m[2],",").map(spec=>{
+     const am=spec.match(/^(.+?)\s+as\s+(\w+)$/i);
+     const expr=(am?am[1]:spec).trim(),alias=am?am[2]:null;
+     const agg=expr.match(/^(count|sum|avg|min|max)\s*\(\s*([\w.*]+)\s*\)$/i);
+     return{expr,alias:alias||(agg?(agg[2]==="*"?agg[1].toLowerCase():agg[1].toLowerCase()+"_"+agg[2]):expr.split(".").pop()),
+       agg:agg?agg[1].toLowerCase():null,aggCol:agg?agg[2]:null}});
+   const hasAgg=colSpecs.some(c=>c.agg);
+   let out;
+   if(groupBy||hasAgg){
+     const groups=new Map();
+     if(groupBy){for(const r of rows){const k=String(rowVal(r,groupBy));if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r)}}
+     else groups.set("__all",rows);
+     out=[...groups.entries()].map(([k,gr])=>{const o={};
+       for(const c of colSpecs)o[c.alias]=c.agg?aggregate(c.agg,c.aggCol,gr):(groupBy&&c.expr===groupBy?sqlVal("'"+k+"'"):(gr[0]?rowVal(gr[0],c.expr):null));
+       return o});
+     planParts.push(groupBy?"group by "+groupBy:"aggregate");
+   }else{
+     const cols=colSpecs.length===1&&colSpecs[0].expr==="*"?t.columns.map(c=>({expr:c,alias:c})):colSpecs;
+     out=rows.map(r=>Object.fromEntries(cols.map(c=>[c.alias,rowVal(r,c.expr)])));
+   }
+   if(distinct){const seen=new Set();out=out.filter(r=>{const k=JSON.stringify(r);if(seen.has(k))return false;seen.add(k);return true})}
+   if(orderBy){const om=orderBy.match(/^([\w.]+)(\s+desc)?$/i);
+     if(om)out=[...out].sort((a,b)=>String(rowVal(a,om[1])??"").localeCompare(String(rowVal(b,om[1])??""),undefined,{numeric:true})*(om[2]?-1:1))}
+   const total=out.length;
+   if(offsetM)out=out.slice(+offsetM[1]);
+   if(limitM)out=out.slice(0,+limitM[1]);
+   return{rows:out,plan:planParts.join(" · ")+" · scanned "+scanned+" · matched "+total+" · returned "+out.length};
+ }
+ if(m=sql.match(/^insert\s+into\s+(\w+)\s*\(([^)]+)\)\s*values\s*(.+)$/is)){
+   const tname=m[1].toLowerCase(),t=state.tables[tname];if(!t)throw new Error("unknown table: "+tname);
+   const cols=splitTop(m[2],",").map(s=>s.trim());
+   cols.forEach(c=>{if(!t.columns.includes(c))throw new Error("unknown column: "+c)});
+   const tuples=[];let depth=0,cur="",q=false;
+   for(const ch of m[3]){if(ch==="'")q=!q;if(!q&&ch==="(")depth++;if(!q&&ch===")")depth--;
+     if(depth===0&&ch===","){tuples.push(cur);cur=""}else cur+=ch}
+   if(cur.trim())tuples.push(cur);
+   const inserted=[];
+   for(const tup of tuples){const inner=tup.trim().replace(/^\(|\)$/g,"");
+     const vals=splitTop(inner,",").map(sqlVal);
+     if(cols.length!==vals.length)throw new Error("column/value count mismatch");
+     const r={};t.columns.forEach(c=>r[c]=c==="id"?uid():"");cols.forEach((c,i)=>r[c]=vals[i]);
+     if(t.rows.some(x=>String(x.id)===String(r.id)))throw new Error("duplicate primary key: "+r.id);
+     t.rows.push(r);inserted.push(r)}
+   emit("row.insert",tname+" x"+inserted.length+" (sql)");
+   return{rows:inserted,plan:"insert "+inserted.length+" row(s)"};
+ }
+ if(m=sql.match(/^update\s+(\w+)\s+set\s+(.+?)(?:\s+where\s+(.+))?$/is)){
+   if(!m[3])throw new Error("refused: UPDATE without WHERE (safety rule)");
+   const tname=m[1].toLowerCase(),t=state.tables[tname];if(!t)throw new Error("unknown table: "+tname);
+   const sets=splitTop(m[2],",").map(s=>{const sm=s.match(/^(\w+)\s*=\s*(.+)$/s);
+     if(!sm)throw new Error("bad SET: "+s);if(!t.columns.includes(sm[1]))throw new Error("unknown column: "+sm[1]);
+     return[sm[1],sqlVal(sm[2])]});
+   let n=0;t.rows.forEach(r=>{if(evalWhere(m[3],r)){sets.forEach(([c,v])=>r[c]=v);n++}});
+   emit("row.update",tname+" x"+n+" (sql)");return{rows:[{updated:n}],plan:"update "+n+" row(s)"};
+ }
+ if(m=sql.match(/^delete\s+from\s+(\w+)(?:\s+where\s+(.+))?$/is)){
+   if(!m[2])throw new Error("refused: DELETE without WHERE (safety rule)");
+   const tname=m[1].toLowerCase(),t=state.tables[tname];if(!t)throw new Error("unknown table: "+tname);
+   const before=t.rows.length;t.rows=t.rows.filter(r=>!evalWhere(m[2],r));
+   emit("row.delete",tname+" x"+(before-t.rows.length)+" (sql)");
+   return{rows:[{deleted:before-t.rows.length}],plan:"delete "+(before-t.rows.length)+" row(s)"};
+ }
+ throw new Error("unsupported SQL. Try SELECT / INSERT / UPDATE … WHERE / DELETE … WHERE / CREATE TABLE.");
 }
+/*ENGINE-PURE-END*/
 function policyDecision(table,action,role){
   const hits=state.policies.filter(p=>p.enabled&&p.table===table&&p.action===action&&(p.role===role||p.role==="public"||(role==="admin"&&p.role==="authenticated")));
   return hits.length?{allow:true,why:"allowed by policy "+hits.map(p=>p.role).join(", ")}:{allow:false,why:"no enabled policy matches — deny by default"};
@@ -308,9 +416,9 @@ function viewSQL(){
   $("#view").innerHTML=`<div class="grid"><section class="card"><h2>SQL lab (local engine)</h2>
   <label>Query</label><textarea id="sqlIn" rows="4">select * from ${esc(state.table||"products")} order by id limit 20;</textarea>
   <div class="row" style="margin-top:8px"><button id="runSql" class="primary">▶ Run (Ctrl+Enter)</button><button id="explainSql">Explain</button></div>
-  <p class="mut">Supported: SELECT cols|*|count(*) … WHERE col op value … ORDER BY … LIMIT, INSERT INTO … VALUES, UPDATE/DELETE (WHERE required — safety rule). Runs against your real local tables and emits realtime events.</p>
+  <p class="mut">Supported: SELECT [DISTINCT] cols|*|count/sum/avg/min/max … JOIN … ON … WHERE a AND/OR b, IN, IS NULL … GROUP BY … ORDER BY … LIMIT/OFFSET, INSERT (multi-row), UPDATE/DELETE (WHERE required — safety rule), CREATE/DROP TABLE, ALTER ADD COLUMN. Runs against your real local tables and emits realtime events.</p>
   <h2 style="margin-top:14px">Examples</h2>
-  ${["select name, price from products where stock > 10 order by price desc;","select count(*) from orders where status = 'paid';","insert into posts (id, title, author, likes) values ('b2', 'Harbor notes', 'Ada', 3);","update products set stock = 40 where id = 'p1';"].map(q=>`<button class="item" data-example="${esc(q)}"><span><code>${esc(q)}</code></span></button>`).join("")}
+  ${["select name, price from products where stock > 10 order by price desc;","select status, count(*) as n, sum(total) as revenue from orders group by status; (sign in first: orders is authenticated-only)","insert into posts (id, title, author, likes) values ('b2', 'Harbor notes', 'Ada', 3);","update products set stock = 40 where id = 'p1';"].map(q=>`<button class="item" data-example="${esc(q)}"><span><code>${esc(q)}</code></span></button>`).join("")}
   <h2 style="margin-top:14px">History</h2><div id="sqlHist">${state.sqlHistory.length?state.sqlHistory.slice(0,8).map(q=>`<button class="item" data-example="${esc(q)}"><span><code>${esc(q)}</code></span></button>`).join(""):'<div class="empty">No queries yet.</div>'}</div>
   </section><section class="card"><h2>Result</h2><div id="sqlOut"><div class="empty">Run a query.</div></div>
   <h2 style="margin-top:14px">Plan</h2><pre id="sqlPlan">—</pre>
@@ -417,7 +525,251 @@ function viewOps(){
 document.addEventListener("keydown",e=>{const tag=document.activeElement.tagName;
   if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT")return;
   const map={"7":"sql","8":"schema","9":"ops"};if(map[e.key]){state.tab=map[e.key];render()}});
+window.__bh={runSQL,policyDecision,ddl,toCSV,parseCSV,healthChecks,viewSQL,viewSchema,viewOps};
 render();
 })();
 
-</script></body></html>
+</script>
+<script>
+/* ===== BaseHarbor Engine room v3: REST, RLS enforcement, presence, real files, ERD ===== */
+(function(){
+"use strict";
+const bh=window.__bh||{};
+state.constraints=Array.isArray(state.constraints)?state.constraints:[];
+state.savedQueries=Array.isArray(state.savedQueries)?state.savedQueries:[];
+if(state.enforcePolicies===undefined)state.enforcePolicies=true;
+if(!state.policySeedV3){state.policySeedV3=true;
+ Object.keys(state.tables).forEach(tn=>{
+  [["insert","authenticated"],["update","authenticated"],["delete","admin"]].forEach(([a,r])=>{
+   if(!state.policies.some(p=>p.table===tn&&p.action===a&&p.role===r))
+    state.policies.push({id:uid(),table:tn,action:a,role:r,enabled:true})})})}
+function currentRole(){if(!state.session)return"public";
+ const u=state.users.find(x=>x.email===state.session);
+ if(!u)return"public";return u.role==="admin"?"admin":"authenticated"}
+function enforce(table,action){
+ if(!state.enforcePolicies||!bh.policyDecision)return{allow:true,why:"enforcement off (prototype mode)"};
+ return bh.policyDecision(table,action,currentRole())}
+/* quota-safe save */
+const origSave=save;let warned=false;
+save=function(){try{origSave()}catch(e){if(!warned){warned=true;toast("Storage full — export JSON and remove stored files")}}};
+/* cross-tab realtime + presence (real, same browser) */
+const tabId=uid();const peers=new Map();let bc=null;
+try{bc=new BroadcastChannel("baseharbor-live")}catch(e){}
+const origEmit=emit;
+emit=function(type,detail){origEmit(type,detail);
+ if(bc)bc.postMessage({kind:"event",from:tabId,type,detail,at:new Date().toLocaleTimeString()})};
+if(bc){bc.onmessage=e=>{const m=e.data||{};if(m.from===tabId)return;
+  if(m.kind==="event"){state.events.unshift({id:uid(),type:m.type,detail:m.detail+" (other tab)",at:m.at});
+    state.events=state.events.slice(0,80);save();renderStats();
+    const el=$("#presenceOut");if(el)drawPresence();
+    if(state.tab==="realtime")render()}
+  if(m.kind==="presence"){peers.set(m.from,{at:Date.now(),session:m.session});drawPresence()}};
+ const beat=()=>bc.postMessage({kind:"presence",from:tabId,session:state.session||"anonymous"});
+ beat();setInterval(beat,3000)}
+function drawPresence(){const el=$("#presenceOut");if(!el)return;
+ const nowT=Date.now();for(const[k,v]of peers)if(nowT-v.at>8000)peers.delete(k);
+ el.innerHTML=`<div class="item"><span>🟢 This tab · ${esc(state.session||"anonymous")} · role <b>${currentRole()}</b></span></div>`
+  +[...peers.values()].map(p=>`<div class="item"><span>🟢 Other tab · ${esc(p.session)}</span><small class="mut">live via BroadcastChannel</small></div>`).join("")
+  +(peers.size?"":'<div class="mut">Open this app in a second tab: presence and row events sync live between tabs (same browser only — not other devices).</div>')}
+/* REST simulator engine */
+function gateForSQL(q){const tn=(q.match(/\bfrom\s+(\w+)/i)||q.match(/\binto\s+(\w+)/i)||q.match(/^update\s+(\w+)/i)||[])[1];
+ if(!tn)return{allow:true};const action=/^\s*select/i.test(q)?"select":/^\s*insert/i.test(q)?"insert":/^\s*update/i.test(q)?"update":"delete";
+ return enforce(tn.toLowerCase(),action)}
+function execRest(method,path,body){
+ const u=new URL(path,"http://harbor.local");
+ const mm=u.pathname.match(/^\/rest\/v1\/(\w+)$/);
+ if(!mm)return{status:404,body:{error:"route not found — use /rest/v1/<table>"}};
+ const tn=mm[1],t=state.tables[tn];
+ if(!t)return{status:404,body:{error:"unknown table: "+tn}};
+ const action={GET:"select",POST:"insert",PATCH:"update",DELETE:"delete"}[method];
+ if(!action)return{status:405,body:{error:"method not allowed"}};
+ const gate=enforce(tn,action);
+ if(!gate.allow)return{status:403,body:{error:"row-level security denied",detail:gate.why,role:currentRole(),hint:"Sign in (Auth tab) or adjust Policies / enforcement"}};
+ const filters=[];
+ for(const[k,v]of u.searchParams){if(["select","order","limit","offset"].includes(k))continue;
+   const fm=v.match(/^(eq|neq|gt|gte|lt|lte|ilike)\.(.*)$/);
+   if(!fm)return{status:400,body:{error:"bad filter "+k+"="+v+" (use eq./gt./ilike. …)"}};
+   if(!t.columns.includes(k))return{status:400,body:{error:"unknown column: "+k}};
+   filters.push([k,fm[1],fm[2]])}
+ const match=r=>filters.every(([k,op,v])=>{const a=r[k];
+   return op==="eq"?String(a)===v:op==="neq"?String(a)!==v:op==="gt"?Number(a)>Number(v):
+    op==="gte"?Number(a)>=Number(v):op==="lt"?Number(a)<Number(v):op==="lte"?Number(a)<=Number(v):
+    String(a).toLowerCase().includes(v.replace(/%/g,"").toLowerCase())});
+ if(method==="GET"){let rows=t.rows.filter(match);
+   const ord=u.searchParams.get("order");
+   if(ord){const[c,d]=ord.split(".");rows=[...rows].sort((a,b)=>String(a[c]??"").localeCompare(String(b[c]??""),undefined,{numeric:true})*(d==="desc"?-1:1))}
+   const off=+u.searchParams.get("offset")||0,lim=u.searchParams.get("limit");
+   rows=rows.slice(off,lim?off+ +lim:undefined);
+   const sel=u.searchParams.get("select");
+   if(sel&&sel!=="*"){const cols=sel.split(",").map(s=>s.trim());
+     rows=rows.map(r=>Object.fromEntries(cols.map(c=>[c,r[c]])))}
+   return{status:200,body:rows}}
+ if(method==="POST"){const items=Array.isArray(body)?body:[body];const out=[];
+   for(const it of items){const r={};t.columns.forEach(c=>r[c]=c==="id"?uid():"");
+     for(const[k,v]of Object.entries(it||{})){if(!t.columns.includes(k))return{status:400,body:{error:"unknown column: "+k}};r[k]=v}
+     if(t.rows.some(x=>String(x.id)===String(r.id)))return{status:409,body:{error:"duplicate primary key: "+r.id}};
+     const bad=checkConstraints(tn,r);if(bad)return{status:422,body:{error:bad}};
+     t.rows.push(r);out.push(r);emit("row.insert",tn+"/"+r.id+" (rest)")}
+   save();return{status:201,body:out}}
+ if(!filters.length)return{status:400,body:{error:"filter required (safety rule) — e.g. ?id=eq.p1"}};
+ if(method==="PATCH"){let n=0;t.rows.forEach(r=>{if(match(r)){Object.entries(body||{}).forEach(([k,v])=>{if(t.columns.includes(k))r[k]=v});n++}});
+   emit("row.update",tn+" x"+n+" (rest)");save();return{status:200,body:{updated:n}}}
+ const before=t.rows.length;t.rows=t.rows.filter(r=>!match(r));
+ emit("row.delete",tn+" x"+(before-t.rows.length)+" (rest)");save();
+ return{status:200,body:{deleted:before-t.rows.length}}}
+function checkConstraints(tn,row){
+ for(const c of state.constraints.filter(x=>x.table===tn)){
+  if(c.kind==="notnull"&&(row[c.column]===""||row[c.column]==null))return c.column+" must not be empty (constraint)";
+  if(c.kind==="unique"&&state.tables[tn].rows.some(r=>String(r[c.column])===String(row[c.column])&&String(r.id)!==String(row.id)))
+   return c.column+" must be unique (constraint)";
+  if(c.kind==="fk"&&row[c.column]&&state.tables[c.ref]&&!state.tables[c.ref].rows.some(r=>String(r.id)===String(row[c.column])))
+   return c.column+" → "+c.ref+".id not found (foreign key)"}
+ return null}
+function validateAll(){const issues=[];
+ Object.entries(state.tables).forEach(([tn,t])=>t.rows.forEach(r=>{
+   const bad=checkConstraints(tn,{...r});if(bad)issues.push(tn+"/"+r.id+": "+bad)}));
+ return issues}
+/* deterministic data generator */
+function genRows(tn,n){const t=state.tables[tn];if(!t)return 0;
+ const names=["Ada","Ben","Cleo","Dario","Elif","Finn","Gaia","Hugo","Ines","Jonas"];
+ let seedN=t.rows.length*7+13;const rnd=()=>{seedN=(seedN*1103515245+12345)%2147483648;return seedN/2147483648};
+ for(let i=0;i<n;i++){const r={};
+  t.columns.forEach(c=>{const lc=c.toLowerCase();
+   if(c==="id")r[c]=uid();
+   else if(lc.includes("email"))r[c]="user"+Math.floor(rnd()*9000+1000)+"@example.test";
+   else if(lc.includes("price")||lc.includes("total")||lc.includes("amount"))r[c]=Math.round(rnd()*90+5);
+   else if(lc.includes("stock")||lc.includes("count")||lc.includes("likes")||lc.includes("qty"))r[c]=Math.floor(rnd()*120);
+   else if(lc.includes("status"))r[c]=["paid","pending","shipped","draft"][Math.floor(rnd()*4)];
+   else if(lc.endsWith("_id")){const ref=Object.keys(state.tables).find(x=>x===lc.slice(0,-3)||x===lc.slice(0,-3)+"s");
+     const pool=ref?state.tables[ref].rows:[];r[c]=pool.length?pool[Math.floor(rnd()*pool.length)].id:""}
+   else if(typeof t.rows[0]?.[c]==="boolean")r[c]=rnd()>.4;
+   else r[c]=names[Math.floor(rnd()*names.length)]+" "+Math.floor(rnd()*90+10)});
+  t.rows.push(r)}
+ emit("row.insert",tn+" generated x"+n);return n}
+/* ERD svg */
+function erdSVG(){const names=Object.keys(state.tables);const W=230,H=n=>64+state.tables[n].columns.length*22;
+ const pos={};names.forEach((n,i)=>pos[n]={x:16+(i%3)*250,y:16+Math.floor(i/3)*230});
+ const height=Math.max(240,Math.ceil(names.length/3)*230+30);
+ let lines="";
+ names.forEach(n=>state.tables[n].columns.forEach(c=>{if(!c.endsWith("_id"))return;
+   const target=names.find(x=>x===c.slice(0,-3)||x===c.slice(0,-3)+"s");if(!target||target===n)return;
+   const a=pos[n],b=pos[target];
+   lines+=`<line x1="${a.x+W}" y1="${a.y+30}" x2="${b.x}" y2="${b.y+30}" stroke="#14b8a6" stroke-width="2" stroke-dasharray="5 4"/><text x="${(a.x+W+b.x)/2}" y="${(a.y+b.y)/2+24}" fill="#8fb8b2" font-size="11" text-anchor="middle">${esc(c)}</text>`}));
+ const boxes=names.map(n=>{const t=state.tables[n],p=pos[n];
+   return `<g><rect x="${p.x}" y="${p.y}" width="${W}" height="${H(n)}" rx="12" fill="#12303a" stroke="#1d4350"/>
+   <text x="${p.x+14}" y="${p.y+26}" fill="#e6f6f3" font-weight="700" font-size="15">${esc(n)}</text>
+   <text x="${p.x+W-14}" y="${p.y+26}" fill="#8fb8b2" font-size="11" text-anchor="end">${t.rows.length} rows</text>
+   ${t.columns.map((c,i)=>`<text x="${p.x+14}" y="${p.y+52+i*22}" fill="#bfe8df" font-size="12">${c==="id"?"🔑 ":""}${esc(c)}</text>`).join("")}</g>`}).join("");
+ return `<svg viewBox="0 0 780 ${height}" style="width:100%;height:auto" role="img" aria-label="Entity relationship diagram">${lines}${boxes}</svg>`}
+/* Engine tab */
+const nav=document.querySelector("nav.tabs");
+const b=document.createElement("button");b.role="tab";b.dataset.tab="engine";b.setAttribute("aria-selected","false");b.textContent="⚙ Engine";
+b.onclick=()=>{state.tab="engine";render()};nav.appendChild(b);
+function viewEngine(){
+ const names=Object.keys(state.tables);
+ $("#view").innerHTML=`<div class="grid"><section class="card"><h2>REST simulator (local)</h2>
+ <div class="row"><select id="restMethod" aria-label="Method" style="flex:0 0 110px"><option>GET</option><option>POST</option><option>PATCH</option><option>DELETE</option></select>
+ <input id="restPath" value="/rest/v1/${esc(state.table||"products")}?select=*&order=id.asc&limit=10" aria-label="REST path"></div>
+ <label for="restBody">Body JSON (POST / PATCH)</label><textarea id="restBody" rows="3">{"name":"New item","price":19}</textarea>
+ <button id="restRun" class="primary" style="width:100%;margin-top:9px">Send request</button>
+ <pre id="restOut" style="margin-top:9px">Filters: ?stock=gt.10 · ?name=ilike.%mug% · select/order/limit/offset. Role: ${currentRole()}.</pre>
+ <h2 style="margin-top:16px">Row-level security enforcement</h2>
+ <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="enforceTgl" style="width:auto" ${state.enforcePolicies?"checked":""}> Enforce policies on REST, API explorer and SQL lab</label>
+ <p class="mut">Current role: <b>${currentRole()}</b>${state.session?" ("+esc(state.session)+")":" — sign in via Auth to become authenticated/admin"}. The Tables grid is the local “service role” (full access, like a database console) — labelled honestly, it bypasses policies.</p>
+ <h2 style="margin-top:16px">Presence (cross-tab, real)</h2><div id="presenceOut"></div>
+ </section><section class="card"><h2>Entity diagram</h2>${erdSVG()}
+ <h2 style="margin-top:16px">Constraints</h2>
+ <div class="row"><select id="ctTable" aria-label="Constraint table">${names.map(n=>`<option>${esc(n)}</option>`).join("")}</select>
+ <input id="ctCol" placeholder="column" aria-label="Constraint column">
+ <select id="ctKind" aria-label="Constraint kind"><option value="unique">unique</option><option value="notnull">not null</option><option value="fk">foreign key →</option></select>
+ <select id="ctRef" aria-label="Referenced table">${names.map(n=>`<option>${esc(n)}</option>`).join("")}</select></div>
+ <div class="row" style="margin-top:8px"><button id="ctAdd">Add constraint</button><button id="ctValidate" class="primary">Validate all data</button></div>
+ <div id="ctList" style="margin-top:8px">${state.constraints.length?state.constraints.map((c,i)=>`<div class="item"><span><code>${esc(c.table)}.${esc(c.column)}</code> ${esc(c.kind)}${c.kind==="fk"?" → "+esc(c.ref)+".id":""}</span><button data-delct="${i}" class="danger">✕</button></div>`).join(""):'<div class="empty">No constraints yet. They are checked on REST inserts and by Validate.</div>'}</div>
+ <div id="ctOut" style="margin-top:8px"></div>
+ <h2 style="margin-top:16px">SQL script + transaction</h2>
+ <label for="scriptIn">Statements separated by ; — atomic: any error rolls everything back</label>
+ <textarea id="scriptIn" rows="4">insert into posts (id, title, author, likes) values ('b7', 'Scripted', 'Ada', 1);
+select count(*) from posts;</textarea>
+ <button id="scriptRun" class="primary" style="width:100%;margin-top:9px">▶ Run script atomically</button>
+ <pre id="scriptOut" style="margin-top:9px">—</pre>
+ <h2 style="margin-top:16px">Saved queries &amp; data generator</h2>
+ <div class="row"><input id="sqName" placeholder="query name" aria-label="Saved query name"><button id="sqSave">Save SQL-lab query</button></div>
+ <div id="sqList" style="margin-top:8px">${state.savedQueries.length?state.savedQueries.map((q,i)=>`<div class="item"><span><b>${esc(q.name)}</b> <code>${esc(q.sql.slice(0,60))}</code></span><button data-sqrun="${i}">Run</button><button data-sqdel="${i}" class="danger">✕</button></div>`).join(""):'<div class="empty">No saved queries. Type one in the SQL lab, come back and save it.</div>'}</div>
+ <div class="row" style="margin-top:10px"><select id="genTable" aria-label="Generate into table">${names.map(n=>`<option>${esc(n)}</option>`).join("")}</select>
+ <input id="genN" type="number" value="10" min="1" max="500" aria-label="Rows to generate"><button id="genRun">Generate rows</button></div>
+ </section></div>`;
+ drawPresence();
+ $("#enforceTgl").onchange=e=>{state.enforcePolicies=e.target.checked;save();toast("RLS enforcement "+(state.enforcePolicies?"ON":"OFF (prototype mode)"));render()};
+ $("#restRun").onclick=()=>{let body=null;
+   if(["POST","PATCH"].includes($("#restMethod").value)){try{body=JSON.parse($("#restBody").value||"null")}catch{return toast("Body must be JSON")}}
+   const r=execRest($("#restMethod").value,$("#restPath").value.trim(),body);
+   $("#restOut").textContent="HTTP "+r.status+"\n"+JSON.stringify(r.body,null,2);renderStats()};
+ $("#ctAdd").onclick=()=>{const col=$("#ctCol").value.trim();
+   if(!state.tables[$("#ctTable").value].columns.includes(col))return toast("Unknown column");
+   state.constraints.push({table:$("#ctTable").value,column:col,kind:$("#ctKind").value,ref:$("#ctRef").value});render()};
+ $$("[data-delct]").forEach(x=>x.onclick=()=>{state.constraints.splice(+x.dataset.delct,1);render()});
+ $("#ctValidate").onclick=()=>{const issues=validateAll();
+   $("#ctOut").innerHTML=issues.length?issues.map(i=>`<div class="item"><span>⚠️ ${esc(i)}</span></div>`).join("")
+    :`<div class="empty">✅ All rows satisfy ${state.constraints.length} constraint(s).</div>`};
+ $("#scriptRun").onclick=()=>{const snapshot=JSON.stringify(state.tables);
+   const stmts=$("#scriptIn").value.split(/;\s*\n|;\s*$/).map(s=>s.trim()).filter(Boolean);
+   const out=[];try{for(const s of stmts){const gate=gateForSQL(s);if(!gate.allow)throw new Error("RLS denied for role "+currentRole()+": "+gate.why);const r=bh.runSQL(s);out.push("✓ "+s.slice(0,70)+"\n  "+r.plan+" · "+JSON.stringify(r.rows).slice(0,200))}
+     $("#scriptOut").textContent=out.join("\n")+"\nCOMMIT";save();renderStats();toast("Script committed")}
+   catch(e){state.tables=JSON.parse(snapshot);save();
+     $("#scriptOut").textContent=out.join("\n")+"\n✗ "+e.message+"\nROLLBACK — no changes kept";toast("Script rolled back")}};
+ $("#sqSave").onclick=()=>{const name=$("#sqName").value.trim()||"query "+(state.savedQueries.length+1);
+   const sql=(state.sqlHistory&&state.sqlHistory[0])||"select * from "+(state.table||"products")+";";
+   state.savedQueries.push({name,sql});render();toast("Saved query from SQL lab history")};
+ $$("[data-sqrun]").forEach(x=>x.onclick=()=>{try{const gate=gateForSQL(state.savedQueries[+x.dataset.sqrun].sql);if(!gate.allow)throw new Error("RLS denied: "+gate.why);const r=bh.runSQL(state.savedQueries[+x.dataset.sqrun].sql);
+   $("#scriptOut").textContent=r.plan+"\n"+JSON.stringify(r.rows,null,2);save();renderStats()}catch(e){toast(e.message)}});
+ $$("[data-sqdel]").forEach(x=>x.onclick=()=>{state.savedQueries.splice(+x.dataset.sqdel,1);render()});
+ $("#genRun").onclick=()=>{const n=Math.min(500,Math.max(1,+$("#genN").value||10));
+   genRows($("#genTable").value,n);render();toast(n+" rows generated into "+$("#genTable").value)};
+}
+/* wrap render: engine tab + enforcement hooks + real file storage */
+const origRender=render;
+render=function(){
+ if(state.tab==="engine"){save();renderStats();$$("[data-tab]").forEach(x=>x.setAttribute("aria-selected",x.dataset.tab==="engine"));viewEngine();return}
+ origRender();
+ /* SQL lab: enforce before run */
+ const runBtn=$("#runSql");
+ if(runBtn&&!runBtn.dataset.v3){runBtn.dataset.v3="1";const orig=runBtn.onclick;
+   runBtn.onclick=()=>{const q=$("#sqlIn").value.trim();
+     const mm=q.match(/^(select|insert\s+into|update|delete\s+from)\s+(?:.+?\s+from\s+)?(\w+)/is);
+     if(mm){const action=/^select/i.test(mm[1])?"select":/^insert/i.test(mm[1])?"insert":/^update/i.test(mm[1])?"update":"delete";
+       const tn=(q.match(/\bfrom\s+(\w+)/i)||q.match(/\binto\s+(\w+)/i)||q.match(/^update\s+(\w+)/i)||[])[1];
+       if(tn){const gate=enforce(tn.toLowerCase(),action);
+         if(!gate.allow){$("#sqlOut").innerHTML=`<div class="empty">⛔ RLS denied ${action} on ${esc(tn)} for role ${currentRole()} — ${esc(gate.why)}. Sign in or adjust Policies.</div>`;return}}}
+     orig()}}
+ /* API explorer: enforce */
+ const apiBtn=$("#runApi");
+ if(apiBtn&&!apiBtn.dataset.v3){apiBtn.dataset.v3="1";const orig=apiBtn.onclick;
+   apiBtn.onclick=()=>{const gate=enforce($("#apiTable").value,$("#apiOp").value);
+     if(!gate.allow){$("#apiOut").textContent=JSON.stringify({data:null,error:"RLS denied: "+gate.why,role:currentRole()},null,2);return}
+     orig()}}
+ /* Storage: keep real bytes for small files + download/preview */
+ const up=$("#upload");
+ if(up&&!up.dataset.v3){up.dataset.v3="1";
+   up.onchange=e=>{const f=e.target.files[0];if(!f)return;
+     const rec={name:f.name,size:f.size,type:f.type||"unknown",at:now()};
+     const done=()=>{state.buckets[state.bucket].push(rec);emit("storage.upload",state.bucket+"/"+f.name);render();
+       toast(rec.dataUrl?"File stored locally (bytes kept, ≤700 KB)":"File metadata recorded (over 700 KB, bytes not kept)")};
+     if(f.size<=700_000){const r=new FileReader();r.onload=()=>{rec.dataUrl=r.result;done()};r.onerror=done;r.readAsDataURL(f)}
+     else done()}}
+ const filesBox=$("#files");
+ if(filesBox){state.buckets[state.bucket]?.forEach(f=>{if(!f.dataUrl)return;
+   const row=[...filesBox.querySelectorAll("tr")].find(tr=>tr.textContent.includes(f.name));
+   if(row&&!row.dataset.v3){row.dataset.v3="1";const td=row.querySelector("td:last-child");
+     const a=document.createElement("a");a.href=f.dataUrl;a.download=f.name;a.textContent="Download";
+     a.style.cssText="margin-right:8px;color:#5eead4";td.prepend(a);
+     if((f.type||"").startsWith("image/")){const img=document.createElement("img");img.src=f.dataUrl;img.alt=f.name;
+       img.style.cssText="width:44px;height:44px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:8px";
+       row.querySelector("td").prepend(img)}}})}
+};
+document.addEventListener("keydown",e=>{const tag=document.activeElement.tagName;
+ if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT"||document.activeElement.isContentEditable)return;
+ if(e.key==="0"){state.tab="engine";render()}});
+render();
+})();
+</script>
+</body></html>

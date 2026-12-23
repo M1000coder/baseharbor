@@ -50,3 +50,12 @@ and learning tool, export your JSON, and graduate to a self-hosted stack you con
 - Hardened import (2 MB cap, schema validation, prototype-pollution stripping), CSP meta, keyboard shortcuts, responsive + accessible UI
 
 These additions are genuinely functional locally; they do not change the hosted-platform limits in the table above.
+
+## Engine upgrade (v3)
+
+- **SQL engine v2**: JOIN … ON, GROUP BY with count/sum/avg/min/max, DISTINCT, OFFSET, AND/OR/NOT with parentheses, IN / IS NULL / LIKE / ILIKE, multi-row INSERT (commas inside strings OK), multi-column UPDATE, CREATE/DROP TABLE, ALTER TABLE ADD COLUMN. Still a documented subset — no subqueries, window functions, transactions across statements except the atomic script runner (snapshot rollback).
+- **RLS enforcement (local)**: policies are enforced on the REST simulator, API explorer, SQL lab, saved queries and scripts, with the role derived from the simulated session (public / authenticated / admin), deny-by-default. The Tables grid remains the local “service role” and is labelled as bypassing policies. This teaches the model; it is not server-side security.
+- **REST simulator**: `GET/POST/PATCH/DELETE /rest/v1/<table>` with `eq/neq/gt/gte/lt/lte/ilike` filters, select/order/limit/offset, and 200/201/400/403/404/409/422 responses. No network endpoint exists.
+- **Cross-tab realtime**: presence and row/auth/storage events sync live between tabs of the same browser via BroadcastChannel. Other devices/users still need a server.
+- **Storage**: files ≤700 KB keep real bytes locally (preview + download); larger files stay metadata-only. Exported JSON includes stored bytes — mind the size.
+- **ERD + constraints**: SVG entity diagram with inferred `*_id` relations; unique / not-null / foreign-key constraints checked on REST inserts and by Validate-all.

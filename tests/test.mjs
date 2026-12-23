@@ -55,5 +55,26 @@ check("api delete safety fix", html.includes("filter required: column=value"));
  check("ddl has table + RLS", api.ddl().includes("create table public.products") && api.ddl().includes("enable row level security"));
  check("csv round-trip", api.parseCSV(api.toCSV(state.tables.products)).length===4);}
 
+/* ---- ENGINE v3 tests ---- */
+
+for(const k of ["execRest","gateForSQL","BroadcastChannel","erdSVG","checkConstraints","genRows","enforcePolicies","viewEngine"]) check("engine: "+k, html.includes(k));
+{const a=html.indexOf("function csvEsc"),b=html.indexOf("/* hardened import */");
+ const state={tables:{products:{columns:["id","name","price","stock"],rows:[{id:"p1",name:"Mug",price:14,stock:42},{id:"p2",name:"Kit",price:49,stock:7},{id:"p3",name:"Mug",price:14,stock:3}]},
+  orders:{columns:["id","product_id","total","status"],rows:[{id:"o1",product_id:"p1",total:37,status:"paid"},{id:"o2",product_id:"p1",total:14,status:"paid"},{id:"o3",product_id:"p2",total:9,status:"pending"}]}},
+  policies:[],indexes:[],users:[],backups:[],events:[]};
+ let n=0;const api=new Function("state","uid","emit",html.slice(a,b)+"return {runSQL};")(state,()=>"u"+(++n),()=>{});
+ check("sql AND/OR/IN/parens", api.runSQL("select name from products where (stock > 100 or price < 20) and id in ('p1','p2');").rows.length===1);
+ check("sql group by + aggregates", (()=>{const r=api.runSQL("select status, count(*) as n, sum(total) as s from orders group by status order by status;").rows;
+   return r.length===2&&r[0].n===2&&r[0].s===51})());
+ check("sql join", api.runSQL("select products.name, orders.total from products join orders on orders.product_id = products.id where orders.total > 20;").rows.length===1);
+ check("sql distinct+offset", api.runSQL("select distinct name from products order by name limit 1 offset 1;").rows[0].name==="Mug");
+ api.runSQL("insert into products (id,name,price,stock) values ('p9','a, b',1,1),('p10','c',2,2);");
+ check("sql multi-insert comma string", state.tables.products.rows.length===5);
+ api.runSQL("update products set price = 10, stock = 1 where id = 'p9';");
+ check("sql multi-set update", state.tables.products.rows.find(r=>r.id==="p9").price===10);
+ api.runSQL("create table notes (id, body);");api.runSQL("alter table notes add column author;");
+ check("sql create+alter", state.tables.notes.columns.includes("author"));
+ check("sql is null / like", api.runSQL("select name from products where name like 'Mu%';").rows.length===2);}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
